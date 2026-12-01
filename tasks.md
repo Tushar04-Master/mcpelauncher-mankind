@@ -28,16 +28,46 @@ Derived from `plan.md` in the repo root. All code references verified against th
 
 **Size:** M · **Modules:** none (scripts + docs only) · **Blocks:** acceptance of every perf task
 
-- [ ] **T0.1** Create a benchmark script (repo root, e.g. `bench/measure.sh`) producing a TSV:
+- [x] **T0.1** Create a benchmark script (repo root, e.g. `bench/measure.sh`) producing a TSV:
       startup time `main()` → first `eglSwapBuffers`, frame-time histogram (avg / 1% low / 0.1% low),
       and syscall counts (`dtruss` on macOS, `strace -c` on Linux) for `open`/`stat`/`epoll_ctl`/`poll`
       and `fdatasync`/`fsync`. Same MC version + same world seed + fixed 60 s fly-through path each run.
-- [ ] **T0.2** Record baseline numbers in `bench/baseline-<date>.md` on the unmodified build, and
-      optionally a Tracy/Instruments capture of one frame and one chunk save.
-- [ ] **T0.3** Add a short "how to reproduce" note (build flags used — e.g. `USE_SNMALLOC=OFF`,
+- [!] **T0.2** Record baseline numbers in `bench/baseline-<date>.md` on the unmodified build, and
+      optionally a Tracy/Instruments capture of one frame and one chunk save. **Blocked 2026-12-01:**
+      no green build possible — see the progress note before Phase 1.
+- [x] **T0.3** Add a short "how to reproduce" note (build flags used — e.g. `USE_SNMALLOC=OFF`,
       `GAMEWINDOW_SYSTEM` value) so deltas are comparable.
 
 ---
+
+## Progress note — 2026-12-01 (before any Phase 1 work)
+
+**Done so far:**
+- Toolchain on this macOS machine (Homebrew): cmake 4.5.1, ninja 1.13.2, Qt 6.12 (full).
+- Initialized the previously-missing submodules: `sdl3`, `imgui`, `mcpelauncher-webview`.
+- T0.1/T0.3: `bench/measure.sh` + `bench/README.md` created (metrics + honest limits, macOS/Linux
+  usage, per-task metric map); `bench/results/` is git-ignored.
+- Build attempts (client-only config) surfaced three environment facts to carry forward:
+  1. CMake 4.x rejects old `cmake_minimum_required` in submodules → always configure with
+     `-DCMAKE_POLICY_VERSION_MINIMUM=3.5`.
+  2. `mcpelauncher-webview` hard-requires **Qt5 + QtWebEngine** (`find_package(Qt5 ... WebEngineWidgets)`
+     in its CMakeLists), so the Qt6-only toolchain cannot build `BUILD_UI=ON` → use `-DBUILD_UI=OFF`
+     (client-only) for now; porting webview to Qt6 is a candidate follow-up task.
+  3. **Blocker (unresolved, by decision):** `mcpelauncher-errorwindow` has all 8 files staged for
+     deletion in its submodule working tree (pre-existing state). Root `CMakeLists.txt:158-159`
+     requires it for any `BUILD_CLIENT` build, so configure fails ("does not contain a
+     CMakeLists.txt"). User decision 2026-12-01: leave the submodule untouched → T0.2 (baseline)
+     cannot be recorded and no green build exists until this is resolved.
+
+**Next steps (when unblocked), in order:**
+1. Resolve the `mcpelauncher-errorwindow` submodule state (restore the deleted files or adjust the
+   root build), then: `cmake -B cmake-build-release -G Ninja -DCMAKE_BUILD_TYPE=Release
+   -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBUILD_UI=OFF` → `cmake --build cmake-build-release -j 8`.
+2. Record the baseline (T0.2): `LABEL=baseline DURATION=90 BIN=<client-binary> ./bench/measure.sh`
+   with a fixed MC version + world; write `bench/baseline-<date>.md` (usage: `bench/README.md`).
+3. Milestone A quick wins in order: **T1.2 → T1.6a → T1.4 → T1.3 → T1.6b → T1.6c** — one submodule
+   commit + pointer bump each; user smoke-tests each batch (build + micro-bench done here).
+4. T1.5a (Linux pthread work): exact build/test commands prepared for the user's Linux machine.
 
 ## Phase 1 — Immediate high-impact optimizations
 
