@@ -5,7 +5,10 @@
 set -u
 
 BIN="${BIN:-}"
-ARGS="${ARGS:-}"
+ARGS="${ARGS:-}"                  # extra args; simple space-separated only (no quoted values)
+GAME_DIR="${GAME_DIR:-}"          # passed as -dg; safe for paths with spaces
+DATA_DIR="${DATA_DIR:-}"          # passed as -dd
+CACHE_DIR="${CACHE_DIR:-}"        # passed as -dc
 DURATION="${DURATION:-60}"        # total seconds to let the game run
 LABEL="${LABEL:-run}"
 BUILD_DIR="${BUILD_DIR:-cmake-build-release}"
@@ -17,6 +20,19 @@ if [[ -z "$BIN" || ! -x "$BIN" ]]; then
   echo "error: set BIN=/path/to/mcpelauncher-client (executable)" >&2
   exit 2
 fi
+
+# ---- argv assembly (space-safe: GAME_DIR/DATA_DIR/CACHE_DIR may contain spaces)
+CMD_ARGS=()
+[[ -n "$GAME_DIR" ]] && CMD_ARGS+=(-dg "$GAME_DIR")
+[[ -n "$DATA_DIR" ]] && CMD_ARGS+=(-dd "$DATA_DIR")
+[[ -n "$CACHE_DIR" ]] && CMD_ARGS+=(-dc "$CACHE_DIR")
+if [[ -n "$ARGS" ]]; then
+  # shellcheck disable=SC2206 # intentional word-splitting: simple extra args only
+  EXTRA_ARGS=($ARGS)
+  CMD_ARGS+=("${EXTRA_ARGS[@]}")
+fi
+# Portable (bash 3.2 on macOS) expansion of possibly-empty arrays under `set -u`.
+ARGS_STR="$(printf '%s ' "${CMD_ARGS[@]+"${CMD_ARGS[@]}"}")"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -33,7 +49,7 @@ now_s() { python3 -c 'import time; print(f"{time.time():.3f}")'; }
   echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "uname: $(uname -a)"
   echo "binary: $BIN"
-  echo "args: $ARGS"
+  echo "args: $ARGS_STR"
   echo "duration: $DURATION"
   echo "superproject: $(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null)"
   for sub in libc-shim mcpelauncher-client game-window epoll-shim; do
@@ -49,10 +65,10 @@ now_s() { python3 -c 'import time; print(f"{time.time():.3f}")'; }
 START="$(now_s)"
 STRACE_USED=0
 if [[ "$(uname)" == "Linux" && "$STRACE" != "never" ]] && command -v strace >/dev/null; then
-  strace -f -c -o "$OUT/strace.txt" "$BIN" $ARGS > "$LOG" 2>&1 &
+  strace -f -c -o "$OUT/strace.txt" "$BIN" "${CMD_ARGS[@]+"${CMD_ARGS[@]}"}" > "$LOG" 2>&1 &
   STRACE_USED=1
 else
-  "$BIN" $ARGS > "$LOG" 2>&1 &
+  "$BIN" "${CMD_ARGS[@]+"${CMD_ARGS[@]}"}" > "$LOG" 2>&1 &
 fi
 PID=$!
 echo "pid $PID (label=$LABEL, out=$OUT)"

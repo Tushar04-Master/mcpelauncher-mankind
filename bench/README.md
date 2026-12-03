@@ -7,16 +7,21 @@ perf task, and record the delta in the task report.
 ## Quick start (macOS and Linux)
 
 ```sh
-# after building (default config):
+# baseline on this machine (game dir contains spaces -> use GAME_DIR, not ARGS)
 BIN="$PWD/cmake-build-release/mcpelauncher-client/mcpelauncher-client" \
+GAME_DIR="$HOME/Library/Application Support/mcpelauncher/versions/1.26.45.1" \
 LABEL=baseline DURATION=90 \
   ./bench/measure.sh
 
-# after a change (example: T1.2 fsync fix in libc-shim):
+# after a change (example: T1.2 fsync fix in libc-shim): same command, new LABEL
 BIN="$PWD/cmake-build-release/mcpelauncher-client/mcpelauncher-client" \
+GAME_DIR="$HOME/Library/Application Support/mcpelauncher/versions/1.26.45.1" \
 LABEL=t1.2-fsync DURATION=90 \
   ./bench/measure.sh
 ```
+
+> The launcher runs for `DURATION` seconds and is then killed automatically — do not use
+> `measure.sh` as a way to play. Launch the client directly for interactive play.
 
 Results land in `bench/results/<timestamp>-<label>/` (git-ignored):
 
@@ -29,8 +34,19 @@ Results land in `bench/results/<timestamp>-<label>/` (git-ignored):
 | `threads-sample.txt` (macOS) / `threads-top.txt` (Linux) | steady-state thread stacks — catches spinning threads (T1.6c audio fix) |
 | `strace.txt` (Linux) | `strace -f -c` syscall counts + time |
 
-Environment knobs: `ARGS` (extra launcher args, e.g. `ARGS="-dg /path/to/game"`),
-`DURATION`, `OUT`, `BUILD_DIR`, `STRACE=never`, `SAMPLE_THREADS=0`.
+Environment knobs:
+
+| var | meaning |
+|---|---|
+| `GAME_DIR` | game version dir → passed as `-dg` (space-safe) |
+| `DATA_DIR` | data dir → `-dd` (space-safe) |
+| `CACHE_DIR` | cache dir → `-dc` (space-safe) |
+| `ARGS` | extra launcher args, **simple space-separated only** (word-split; cannot carry values with spaces — use the vars above) |
+| `DURATION` | seconds to run before the launcher is killed (default 60) |
+| `OUT` | output directory (default `bench/results/<timestamp>-<label>`) |
+| `BUILD_DIR` | build dir to read `CMakeCache.txt` flags from (default `cmake-build-release`) |
+| `STRACE` | `auto`\|`never` — Linux syscall counts |
+| `SAMPLE_THREADS` | `1` (default) captures steady-state thread stacks at the startup proxy |
 
 ## Metric definitions (and their honest limits)
 
@@ -58,7 +74,8 @@ T1.2 on the Linux machine with `strace -f -c` (automated above) and treat macOS 
 
 1. Build the **unmodified** tree (`cmake -B cmake-build-release -DCMAKE_BUILD_TYPE=Release`,
    then `cmake --build cmake-build-release -j`).
-2. `LABEL=baseline DURATION=90 ./bench/measure.sh` with `BIN` set (same MC version every run).
+2. `LABEL=baseline DURATION=90 GAME_DIR="<version dir>" ./bench/measure.sh` with `BIN` set
+   (same MC version every run).
 3. Copy `bench/results/<ts>-baseline/summary.tsv` into `bench/baseline-<date>.md` with the
    game version, world used, and any dtruss/strace numbers.
 4. Repeat after each perf task (`LABEL=tX.Y-...`) and paste both rows into the task report.

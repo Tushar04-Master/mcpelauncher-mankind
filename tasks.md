@@ -1,10 +1,144 @@
 # tasks.md — Project MANKIND detailed task breakdown
 
 Derived from `plan.md` in the repo root. All code references verified against the current tree
-(Dec 2026).
+(Dec 2026). **Last status review: 2026-12-03 — read the "Status report" section before picking work.**
 
 **Status legend:** `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked
 **Size:** S (<1h) · M (half day) · L (1–3 days) · XL (epic, split before starting)
+
+---
+
+## Status report — 2026-12-03
+
+Audit of everything done so far: what is **done**, what is **solved**, what **remains**, and the
+**recommended fix for each remaining item**. New tasks created by this review are **T0.4–T0.6**,
+**T1.7**, **X.1–X.4**; they are listed with full acceptance criteria further down.
+
+### 1. Done and verified
+
+| Item | State | Evidence |
+| --- | --- | --- |
+| `AGENTS.md`, `plan.md`, `tasks.md` committed | ✅ local commit `6cbe9ca` — **pushed to GitHub** | `git log`, GitHub API |
+| T0 harness: `bench/measure.sh`, `bench/README.md`, `.gitignore` (`bench/results/`) | ✅ local commit `6cfa30f` — **pushed to GitHub** | `git log`, GitHub API |
+| Toolchain: cmake 4.5.1, ninja 1.13.2, Qt 6.12 (Homebrew) | ✅ | `cmake --version` |
+| Submodules `sdl3` / `imgui` / `mcpelauncher-webview` initialized at recorded SHAs | ✅ | `483e79bf` / `a0bfbe4d` / `cbd635c1` |
+| **Green build** (client-only, 460/460 targets, arm64 binary) | ✅ | `cmake-build-release/mcpelauncher-client/mcpelauncher-client` (9.4 MB) |
+| macOS runtime unblock: ANGLE dylibs + `LC_RPATH` → **MC 1.21.114.1 launches and runs** | ✅ build-artifact only | 30 s run, log parity with the official upstream app |
+| MC 1.26.45.1 symbol-gap analysis (full UND-symbol diff) | ✅ analysis only | see §3.2 |
+| `bench/measure.sh` path-with-spaces fix (`GAME_DIR`/`DATA_DIR`/`CACHE_DIR` → single argv element) | ⚠️ **uncommitted** | `M bench/measure.sh`, `M bench/README.md` |
+
+### 2. Issues already solved
+
+1. **`mcpelauncher-errorwindow` staged deletions blocked every configure.** All 8 files were staged
+   for deletion in the submodule worktree. Solved **without touching the user's index**: files were
+   restored in the worktree only (`git -C <sub> restore --worktree --source=HEAD -- .`), so the
+   staged deletions remain exactly as the user left them. Same non-destructive restore applied to
+   the other 16 submodules that had identical staged-deletion patterns.
+2. **`mcpelauncher-linker` missing `bionic/linker/rt.cpp`** — its nested submodules `core` and
+   `bionic` were uninitialized → initialized (`android_bionic @ 081b55b`, `android_core @ 0235714`).
+3. **`android-support-headers` broken/empty clone** whose fork URL 404s → deinit and re-fetch from
+   upstream `minecraft-linux/android-support-headers` at the recorded SHA `6c4fe11`.
+4. **CMake 4.x rejects old `cmake_minimum_required`** in submodules → configure with
+   `-DCMAKE_POLICY_VERSION_MINIMUM=3.5`.
+5. **macOS `EGL: Library not found` SIGABRT** — the patched GLFW `dlopen`s `libEGL.dylib` by leaf
+   name and dyld resolves it through the executable's `LC_RPATH`; our CMake build had **no
+   `LC_RPATH`**. Upstream `macos-builder` does the same thing
+   (`.github/workflows/main.yml:709`: `install_name_tool -add_rpath @loader_path/../Frameworks …`).
+   Fixed for the local build artifact with
+   `install_name_tool -add_rpath @loader_path/../Frameworks cmake-build-release/mcpelauncher-client/mcpelauncher-client`
+   + ANGLE `libEGL.dylib`/`libGLESv2.dylib` copied into `cmake-build-release/Frameworks/`.
+   **MC 1.21.114.1 now boots and runs**, with `[GL] Renderer: ANGLE (Apple, Apple M2, OpenGL 4.1
+   Metal - 91.7)` and log output indistinguishable from the installed official upstream app.
+6. **`bench/measure.sh` mangled paths containing spaces** (`-dg ~/Library/Application Support/…`)
+   → fixed via dedicated env vars; **not yet committed**.
+
+### 3. Issues still open
+
+#### 3.1 The macOS runtime fix is not reproducible (highest priority)
+
+`LC_RPATH` + ANGLE frameworks currently exist only as manual tweaks to the build directory. Two
+consequences:
+
+- the source application `/Applications/Minecraft Bedrock Launcher.app` was deleted from this
+  machine, so the build dir now holds the **only** local copy of those dylibs;
+- a fresh clone + fresh configure **cannot** run the game on macOS.
+
+Public reproducible sources were identified (upstream CI recipe, `macos-builder`
+`.github/workflows/main.yml:338-383, 692-709`):
+
+- `minecraft-linux/macos-builder` release `v0.12.2-448` → DMG
+  `Minecraft_Bedrock_Launcher_v0.12.2-macOS-x86_64-0.2.448_macOS_10.13.0.dmg` (115 MB) whose
+  `Contents/Frameworks/{libEGL,libGLESv2}.dylib` upstream extracts and then `lipo -remove arm64`s;
+  → i386+x86_64 fat binaries.
+- arm64 ANGLE is built by upstream from `github.com/minecraft-linux/angle` branch `metal-freeze`
+  (`angle_enable_metal=true, angle_enable_vulkan=false`, `m1.yml:136-158`).
+- `minecraft-linux/osx-angle-ci` release `libangle32.20` was checked and is **i386-only** — not
+  usable on arm64/x86_64. Newer `macos-builder` releases (v1.8.x) ship
+  `Minecraft.Bedrock.Launcher.dmg` (~307 MB) — the modern app bundle.
+
+→ **T0.4** adds a provisioning script + superproject CMake support so a fresh clone runs on macOS.
+
+#### 3.2 MC 1.26.45.1 cannot be loaded: one missing symbol
+
+`libminecraftpe.so` 1.26.45.1 imports `pthread_sigmask`; `libc-shim` provides no such symbol
+(`git log --all -S pthread_sigmask` finds nothing in upstream history either) → the linker fails
+fast with `cannot locate symbol "pthread_sigmask"`. **The official upstream app fails identically**
+(exit 51) → upstream gap, not a local regression.
+
+A full UND-symbol diff (1.21.114.1 = 874 symbols vs 1.26.45.1 = 1026) shows the gap is narrow,
+not whack-a-mole:
+
+- `HC*` / `PF*` / `XAsync*` / `XTaskQueue*` → defined by the game's own new bundled
+  `libHttpClient.Android.so` and `libPlayFabMultiplayer.so`;
+- mangled `__ndk1` stdlib symbols → defined by the bundled `libc++_shared.so`;
+- exactly **three** genuinely new plain-C symbols are needed: `pthread_sigmask`, `ldiv`, `frexpl`
+  (all three exist in macOS libSystem, but the Android-style linker's `"libc.so"` namespace only
+  contains symbols explicitly registered by `libc-shim`'s `add_*_shimmed_symbols` tables).
+
+Important constraint: libc-shim's existing signal shims (`signal`, `sigaction`, `sigprocmask`,
+`sigemptyset`, `sigfillset`, `sigaddset`) are **deliberate no-op stubs**
+(`libc-shim/src/common.cpp:855-899`) because of upstream issue #9 (stack corruption). A new
+`pthread_sigmask` must not reintroduce that bug.
+
+→ **T1.7** adds the three symbols and verifies a 1.26 boot.
+
+#### 3.3 The 1.26 ANGLE/Vulkan path is wired but dead code
+
+`mcpelauncher-client/src/main.cpp:250-275` handles MC ≥ 1.26.10.0 by pointing
+`ANGLE_DEFAULT_PLATFORM=vulkan`, `VK_ICD_FILENAMES` and the weak `elg_lib` at
+`…/Frameworks/mvk-angle/` (ANGLE-Vulkan + MoltenVK 1.4.1 — verified working: *"Created 3
+swapchain images … Built-in Retina Display"*). However `elg_lib` has **no consumer anywhere in the
+tree** (only `main.cpp:100` declares it, `main.cpp:257` sets it) → the ANGLE actually used by the
+GLFW EGL context is the rpath-resolved `Frameworks/libEGL.dylib` (the Metal build). The 1.26
+Vulkan path therefore probably still needs an explicit way to make GLFW load the mvk-angle build.
+
+→ folded into **T1.7c**.
+
+#### 3.4 Housekeeping / non-code issues
+
+| # | Issue | Task |
+| --- | --- | --- |
+| a | The two earlier commits are **pushed** (verified 2026-12-03: `refs/heads/ng` = `6cfa30f`). What is **not** pushed: this status report + the new task entries + the `bench/measure.sh` fix → needs a commit + push (push needs the user's credentials: no credential-helper entry, no `gh` CLI, no SSH key here) | **X.4** |
+| b | `AGENTS.md` says "always query CodeGraph" but the repo has **no `.codegraph/` index** and the tool declines → the rule is unusable as written | **X.2** |
+| c | `BUILD_UI=ON` is impossible: `mcpelauncher-webview` hard-requires **Qt5 + QtWebEngineWidgets**, toolchain is Qt6-only | **X.1** |
+| d | `mcpelauncher-errorwindow` still carries the user's staged deletions + a pre-existing pointer mismatch (index `ee3a95d`, HEAD `fc35090`) — **left untouched by decision** | **X.3** |
+| e | Screen recording (TCC) is not granted to this shell → `screencapture` fails; screen/video proof of a run must come from the user's own machine | — |
+
+### 4. Recommended next actions (in order)
+
+1. **T0.4** — make the macOS runtime reproducible (script + `BUILD_RPATH` in the superproject
+   CMake). *Unblocks every future macOS run and therefore the baseline.*
+2. **T0.6 → T0.5 → T0.2** — commit the pending harness fix, then record the real baseline
+   (`bench/baseline-2026-12-03.md`) for MC 1.21.114.1.
+3. **T1.7** — add `pthread_sigmask`/`ldiv`/`frexpl` to `libc-shim` → unlock MC 1.26.45.1 and
+   re-baseline on a modern version.
+4. **X.2** — fix the `AGENTS.md` CodeGraph rule (either index the repo or soften the wording).
+5. **X.4** — commit + push this status report and the pending `bench/measure.sh` fix (push needs the
+   user's credentials; the two earlier commits are already on GitHub).
+6. Then resume **Milestone A**: T1.2 → T1.6a → T1.4 → T1.3 → T1.6b → T1.6c, with the baseline in
+   hand to measure against.
+
+---
 
 ## Global conventions (apply to every task)
 
@@ -33,14 +167,47 @@ Derived from `plan.md` in the repo root. All code references verified against th
       and syscall counts (`dtruss` on macOS, `strace -c` on Linux) for `open`/`stat`/`epoll_ctl`/`poll`
       and `fdatasync`/`fsync`. Same MC version + same world seed + fixed 60 s fly-through path each run.
 - [!] **T0.2** Record baseline numbers in `bench/baseline-<date>.md` on the unmodified build, and
-      optionally a Tracy/Instruments capture of one frame and one chunk save. **Blocked 2026-12-01:**
-      no green build possible — see the progress note before Phase 1.
+      optionally a Tracy/Instruments capture of one frame and one chunk save.
+      **Status 2026-12-03:** the runtime now boots (MC 1.21.114.1) but only with **manual**
+      `LC_RPATH` + ANGLE tweaks, so the numbers would not be reproducible → record the baseline
+      only after **T0.4** lands. Baseline content itself is tracked by **T0.5**.
 - [x] **T0.3** Add a short "how to reproduce" note (build flags used — e.g. `USE_SNMALLOC=OFF`,
       `GAMEWINDOW_SYSTEM` value) so deltas are comparable.
+- [ ] **T0.4 (M)** Make the macOS runtime reproducible — **unblocks every macOS run and T0.2.**
+      **Modules:** superproject (`CMakeLists.txt`) + new script (e.g. `bench/fetch-angle-macos.sh`
+      or `scripts/`) — no submodule changes needed.
+      - (a) Superproject CMake: after `add_subdirectory(mcpelauncher-client)` (root
+        `CMakeLists.txt:156`), set the client target's `BUILD_RPATH` to
+        `@loader_path/../Frameworks` so the patched GLFW's leaf-name `dlopen("libEGL.dylib")`
+        resolves. Verify with `otool -l` that `LC_RPATH` is present in the built binary.
+      - (b) Provisioning script: fetch the ANGLE dylibs into `<build>/Frameworks/`:
+        `libEGL.dylib` + `libGLESv2.dylib` from the upstream `macos-builder` DMG
+        (`v0.12.2-448`, `Minecraft_Bedrock_Launcher_v0.12.2-macOS-x86_64-0.2.448_macOS_10.13.0.dmg`,
+        `hdiutil attach` → `Contents/Frameworks/` → `lipo -remove arm64` for x86_64, keep fat for
+        arm64), mirroring upstream `macos-builder` `.github/workflows/main.yml:338-383, 692-709`.
+        Document the manual fallback (build ANGLE from `minecraft-linux/angle` branch `metal-freeze`
+        for arm64). Also provision `Frameworks/mvk-angle/{libEGL,libGLESv2,libMoltenVK}.dylib` +
+        `MoltenVK_icd.json` for the MC ≥ 1.26.10 path (see T1.7c).
+      - (c) Script must be idempotent, skip download when the files are already present, and print
+        the exact paths it used.
+      - **Acceptance:** a fresh clone → configure → build → launch MC 1.21.114.1 works **without any
+        manual `install_name_tool` or manual file copying**; `bench/README.md` documents the new
+        step; x86_64 and arm64 both covered.
+- [ ] **T0.5 (S)** Record the actual baseline once T0.4 is in place: `bench/baseline-2026-12-03.md`
+      with startup time, frame-time histogram, CPU-while-idle and syscall counts for MC 1.21.114.1
+      (and 1.26.45.1 once T1.7 lands), using
+      `LABEL=baseline DURATION=90 GAME_DIR=… DATA_DIR=… CACHE_DIR=… BIN=<client> ./bench/measure.sh`.
+      Include the exact git SHAs of every submodule so later deltas are attributable.
+- [ ] **T0.6 (S)** Commit the pending `bench/measure.sh` + `bench/README.md` fix (dedicated
+      `GAME_DIR`/`DATA_DIR`/`CACHE_DIR` env vars so paths with spaces survive as one argv element;
+      `ARGS` remains for simple extras only). Currently **uncommitted** — commit before T0.5 so the
+      baseline is produced by a known-good harness.
 
 ---
 
 ## Progress note — 2026-12-01 (before any Phase 1 work)
+
+> Superseded by the **Status report — 2026-12-03** above. Kept for history.
 
 **Done so far:**
 - Toolchain on this macOS machine (Homebrew): cmake 4.5.1, ninja 1.13.2, Qt 6.12 (full).
@@ -60,11 +227,10 @@ Derived from `plan.md` in the repo root. All code references verified against th
      cannot be recorded and no green build exists until this is resolved.
 
 **Next steps (when unblocked), in order:**
-1. Resolve the `mcpelauncher-errorwindow` submodule state (restore the deleted files or adjust the
-   root build), then: `cmake -B cmake-build-release -G Ninja -DCMAKE_BUILD_TYPE=Release
-   -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBUILD_UI=OFF` → `cmake --build cmake-build-release -j 8`.
-2. Record the baseline (T0.2): `LABEL=baseline DURATION=90 BIN=<client-binary> ./bench/measure.sh`
-   with a fixed MC version + world; write `bench/baseline-<date>.md` (usage: `bench/README.md`).
+1. ~~Resolve the `mcpelauncher-errorwindow` submodule state~~ → **done 2026-12-03** (worktree
+   restored, index untouched; a green build now exists).
+2. ~~Record the baseline (T0.2)~~ → **now tracked as T0.5 → T0.2**, gated on **T0.4**
+   (reproducible macOS runtime) so the numbers are attributable.
 3. Milestone A quick wins in order: **T1.2 → T1.6a → T1.4 → T1.3 → T1.6b → T1.6c** — one submodule
    commit + pointer bump each; user smoke-tests each batch (build + micro-bench done here).
 4. T1.5a (Linux pthread work): exact build/test commands prepared for the user's Linux machine.
@@ -164,6 +330,52 @@ Derived from `plan.md` in the repo root. All code references verified against th
 - **Acceptance:** T0 startup target (>30% with T1.1) and CPU-while-idle-in-menu drops measurably
   (audio thread no longer spins).
 
+### T1.7 MC 1.26+ runtime compatibility (new — 2026-12-03) — M
+
+**Modules:** `libc-shim` (+ `mcpelauncher-client` for the ANGLE path)
+
+*Why:* MC 1.26.45.1 (and later) cannot be loaded by this launcher at all — the linker fails with
+`cannot locate symbol "pthread_sigmask"`. The **official upstream app fails the same way**, so this
+is an upstream gap, not a local regression. A full UND-symbol diff (1.21.114.1 = 874 vs
+1.26.45.1 = 1026 symbols) shows the gap is narrow: everything else new in 1.26 is supplied by the
+game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
+`libc++_shared.so`, `libfmod.so`).
+
+- [ ] **T1.7a (S)** Implement and register `pthread_sigmask` in `libc-shim/src/pthreads.cpp`
+      (alongside the other `add_pthread_shimmed_symbols` entries, registered at `pthreads.cpp:534-601`).
+      - **Constraint:** libc-shim's existing signal shims (`signal`, `sigaction`, `sigprocmask`,
+        `sigemptyset`, `sigfillset`, `sigaddset`) are **deliberate no-op stubs**
+        (`libc-shim/src/common.cpp:855-899`) because of upstream issue #9 (stack corruption).
+        `pthread_sigmask` must therefore be implemented **without** reintroducing that bug: prefer a
+        thin wrapper over the host's `::pthread_sigmask` (present in macOS libSystem and glibc) that
+        only translates the `how` argument and the `sigset_t` representation, rather than touching
+        the real signal-disposition machinery.
+      - Note the Android/bionic `sigset_t` layout differs from the host's → a naive cast corrupts
+        the set. Add a `static_assert` on the sizes and a conversion helper (mask words by
+        `sizeof`/bit width), and verify with a test that sets and restores the mask.
+- [ ] **T1.7b (S)** Make `ldiv` and `frexpl` reachable in the linker's `"libc.so"` namespace.
+      Both exist in macOS libSystem but are not registered by libc-shim. Add thin shims (or register
+      the host implementations the same way `libm` is registered in
+      `mcpelauncher-core/src/minecraft_utils.cpp:53-64` → `HybrisUtils::loadLibraryOS`) — prefer the
+      shim path so behaviour matches on Linux too.
+      - **Verification method:** re-run the UND-symbol diff
+      (`xcrun llvm-objdump -T` on the stripped `libminecraftpe.so`; `nm`/`dyld_info` do not work on
+      it) and confirm zero new plain-C symbols are unresolved for 1.26.45.1.
+- [ ] **T1.7c (M)** Make the MC ≥ 1.26.10 ANGLE/Vulkan path actually reachable.
+      `mcpelauncher-client/src/main.cpp:250-275` already sets `ANGLE_DEFAULT_PLATFORM=vulkan`,
+      `VK_ICD_FILENAMES` and the weak `elg_lib` (`main.cpp:100`, `:257`) to point at
+      `…/Frameworks/mvk-angle/` (ANGLE-Vulkan + MoltenVK 1.4.1 — verified working: *"Created 3
+      swapchain images … Built-in Retina Display"*), **but `elg_lib` has no consumer anywhere in the
+      tree** → the ANGLE actually loaded is the rpath-resolved `Frameworks/libEGL.dylib` (Metal
+      build). Decide and implement how the GLFW EGL context is pointed at the mvk-angle build for
+      1.26+ (e.g. load `mvk-angle/libEGL.dylib` explicitly via `elg_lib` in the game-window/GLFW
+      layer, or set `DYLD`/rpath per version). Coordinate with **T0.4b** (which provisions the
+      mvk-angle files) and **T2.1a**.
+- **Acceptance:** MC 1.26.45.1 boots to the main menu in our build with the Vulkan/MoltenVK ANGLE
+  path, logs no `cannot locate symbol` errors, and renders (compare the `Renderer`/`Version` lines
+  against the official app). The upstream app's failure on the same version is documented as the
+  reference "before" state.
+
 ---
 
 ## Phase 2 — Graphics & platform-native rendering
@@ -175,6 +387,13 @@ Derived from `plan.md` in the repo root. All code references verified against th
 - [ ] **T2.1a (M)** `main.cpp:258`: currently `setenv("ANGLE_DEFAULT_PLATFORM", "vulkan", true)`.
       Switch macOS to `"metal"` (GLES → ANGLE → Metal, dropping the MoltenVK hop). Gate per-platform;
       keep `vulkan` fallback behind an env override. Compare FPS/frame-pacing with T0.
+      **Correction from the 2026-12-03 audit:** this `setenv` lives inside the
+      `MC ≥ 1.26.10.0` branch (`main.cpp:250-275`) and therefore only affects the mvk-angle
+      (ANGLE-**Vulkan**) build. On MC 1.21.114.1 the ANGLE actually loaded is the **Metal** build
+      (`Frameworks/libEGL.dylib`, resolved through the executable's `LC_RPATH`), and the renderer
+      line reads `ANGLE (Apple, Apple M2, OpenGL 4.1 Metal - 91.7)`. Sequence this task **after
+      T1.7c**, which decides which ANGLE build each MC version loads — otherwise the env var is
+      being tuned against the wrong binary.
 - [ ] **T2.1b (S)** `gl_core_patch.cpp:11` (`vaoMap`, used in `glUseProgram` ~lines 81-89 per plan):
       replace `std::unordered_map<unsigned int, unsigned int>` with a flat vector indexed by program
       ID and cache `lastBoundVAO` to skip redundant `glBindVertexArray`.
@@ -282,28 +501,66 @@ Derived from `plan.md` in the repo root. All code references verified against th
 
 ---
 
+## Infrastructure & housekeeping (new — 2026-12-03)
+
+These do not affect runtime performance; they keep the repo/tooling usable. X.2 and X.4 are small
+and unblock the rest of the work.
+
+- [ ] **X.1 (M)** Make `BUILD_UI=ON` possible again: `mcpelauncher-webview` hard-requires
+      **Qt5 + QtWebEngineWidgets** (`find_package(Qt5 ... WebEngineWidgets)` in its CMakeLists) but
+      the toolchain here is Qt6-only (Qt 6.12 installed). Either port the webview submodule to
+      Qt6/QtWebEngineWidgets or pin a Qt5 toolchain for UI builds. Until then all local builds use
+      `-DBUILD_UI=OFF` (client-only) and the error-window/webview UI paths are untested.
+- [ ] **X.2 (S)** Fix the `AGENTS.md` "Tooling & Token Rules" section: it mandates querying the
+      **CodeGraph** MCP tools, but this repo has **no `.codegraph/` index** and the tool declines
+      every query. Either soften the rule to "query CodeGraph when a `.codegraph/` index exists,
+      otherwise use grep/read", or have the user run `codegraph init` in the repo root (their
+      decision — indexing is explicitly the user's call).
+- [ ] **X.3 (S)** Decide the final disposition of the `mcpelauncher-errorwindow` submodule: its 8
+      files are still **staged for deletion** in the submodule worktree and the superproject index
+      (`ee3a95d`) differs from the submodule HEAD (`fc35090`). Current state builds fine because
+      the worktree files were restored (index untouched). Either commit the deletion in the
+      submodule + bump the pointer, or restore the index — **user decision, currently "leave"**.
+- [x] **X.4 (S, needs user)** Push the local-only commits to
+      `https://github.com/Tushar04-Master/mcpelauncher-mankind.git` (branch `ng`):
+      `6cbe9ca` (AGENTS.md / plan.md / tasks.md) and `6cfa30f` (T0 harness).
+      **Done — verified 2026-12-03** via `git ls-remote origin ng` and the GitHub commits API:
+      `refs/heads/ng` = `6cfa30ff27a04db351010107e41f2e6dd9a2679c`, with `6cbe9ca` as its parent.
+      **Remaining:** the new tasks in this file (status report + T0.4–T0.6 / T1.7 / X.1–X.4) and the
+      pending `bench/measure.sh` fix still need a commit + push (push needs the user's
+      credentials — no HTTPS credential-helper entry, no `gh` CLI, no SSH key in this environment).
+
+---
+
 ## Suggested order & dependencies
 
 ```
-T0 ──► T1.1a ──► T1.1b ──► T1.1c
+T0.4 (macOS runtime reproducible) ──► T0.6 ──► T0.5 ──► T0.2 (baseline)
+        │
+        └──► T1.7a/b (libc-shim symbols) ──► T1.7c (ANGLE/Vulkan path) ──► MC 1.26 usable
+                                                      │
+T0 ──► T1.1a ──► T1.1b ──► T1.1c              T2.1a (ANGLE platform) ──┘
  │                        │
  ├──► T1.2, T1.3, T1.4 (independent quick wins, parallel-safe)
  ├──► T1.5 (after T1.1b if allocators interplay)
  └──► T1.6 (independent)
 
 T2.2, T2.1b          — independent of Phase 1
-T2.1a                — after T2.2 (both touch frame presentation)
 T2.1c                — independent; needs packaging coordination
 T2.3 ──► T2.4        — Windows builds on SDL3 + epoll IOCP
 T3.2b ──► T2.4c      — shared IPC/IO backend work
 T3.1                 — any time; do before large T3.3 C++-surface refactors
 T3.3                 — after T3.1; T3.3c after T1.6a
+
+X.2, X.4             — anytime (housekeeping; X.4 needs the user)
 ```
 
 - Milestone A (quick wins): T0 + T1.2 + T1.3 + T1.4 + T1.6 → measurable startup/IO gains.
 - Milestone B (deep perf): T1.1 + T1.5 + T2.1 + T2.2 → allocator, threading, GPU presentation.
 - Milestone C (platform): T2.3 + T2.4.
 - Milestone D (architecture): T3.1 + T3.2 + T3.3.
+- **Milestone 0 (prerequisite, added 2026-12-03):** T0.4 + T0.6 + T0.5 + T0.2 + T1.7 → a
+  reproducible build, a real baseline, and a modern MC version that actually boots.
 
 ## Open questions (resolve before their tasks, not before starting)
 
@@ -311,3 +568,14 @@ T3.3                 — after T3.1; T3.3c after T1.6a
 - T2.1c: is codesigning/entitlement flow owned here or in `macos-builder`?
 - T3.2c: is Zig actually adopted, or does C23 suffice? (explicit go/no-go)
 - T3.3: does `cll-telemetry` (already C++, with the only GTest suite) migrate to Rust too, or stay?
+- **T0.4b (new):** which ANGLE artifact is the canonical source for arm64 — the fat binary from the
+  modern `Minecraft.Bedrock.Launcher.dmg` (~307 MB, `macos-builder` v1.8.x), or a locally built
+  `minecraft-linux/angle` `metal-freeze`? (Needs a disk/network budget decision.)
+- **T1.7a (new):** should `pthread_sigmask` be a real implementation (host `::pthread_sigmask` with
+  sigset conversion) or a no-op stub like the existing signal shims? Upstream issue #9 makes the
+  no-op option defensible; a real implementation is more correct. Needs a decision before coding.
+- **T1.7c (new):** for MC ≥ 1.26.10, should the launcher force the mvk-angle (Vulkan/MoltenVK) ANGLE
+  build, or keep the Metal ANGLE and ignore the `>= 1.26.10` branch? Upstream intent is clearly
+  Vulkan, but the Metal path already works on 1.21 and is one hop cheaper.
+- **X.3 (new):** final disposition of the `mcpelauncher-errorwindow` staged deletions (currently
+  "leave as-is" per the user's 2026-12-01 decision).
