@@ -69,6 +69,9 @@ option(ENABLE_DEV_PATHS "Enables lookup in source directories for misc files req
 if (ENABLE_DEV_PATHS)
     add_definitions(-DDEV_EXTRA_PATHS="${NATIVES_PATH_DIR}:${CMAKE_BINARY_DIR}/gamecontrollerdb")
 endif()
+if (APPLE)
+    option(MACOS_PROVISION_ANGLE "Provision ANGLE frameworks for macOS development builds" ON)
+endif()
 
 option(USE_OWN_CURL "Builds CURL as an ExternalProject dependency" ON)
 if (USE_OWN_CURL)
@@ -154,6 +157,19 @@ if (BUILD_CLIENT)
     set(JNIVM_FAKE_JNI_MINECRAFT_LINUX_COMPAT ON CACHE BOOL "" FORCE)
     add_subdirectory(libjnivm)
     add_subdirectory(mcpelauncher-client)
+    if (APPLE)
+        # The patched GLFW dlopens libEGL.dylib by leaf name. Match upstream's
+        # app-bundle rpath so it resolves from the development Frameworks dir.
+        set_property(TARGET mcpelauncher-client APPEND PROPERTY BUILD_RPATH "@loader_path/../Frameworks")
+        if (ENABLE_DEV_PATHS AND MACOS_PROVISION_ANGLE)
+            add_custom_target(macos-angle-frameworks
+                    COMMAND "${CMAKE_SOURCE_DIR}/bench/fetch-angle-macos.sh"
+                            --build-dir "${CMAKE_BINARY_DIR}" --archs "${CMAKE_OSX_ARCHITECTURES}"
+                    COMMENT "Provisioning macOS ANGLE frameworks"
+                    VERBATIM)
+            add_dependencies(mcpelauncher-client macos-angle-frameworks)
+        endif()
+    endif()
 endif()
 if (BUILD_CLIENT OR BUILD_UI)
     add_subdirectory(mcpelauncher-errorwindow)

@@ -166,14 +166,18 @@ Vulkan path therefore probably still needs an explicit way to make GLFW load the
       startup time `main()` → first `eglSwapBuffers`, frame-time histogram (avg / 1% low / 0.1% low),
       and syscall counts (`dtruss` on macOS, `strace -c` on Linux) for `open`/`stat`/`epoll_ctl`/`poll`
       and `fdatasync`/`fsync`. Same MC version + same world seed + fixed 60 s fly-through path each run.
-- [!] **T0.2** Record baseline numbers in `bench/baseline-<date>.md` on the unmodified build, and
+- [ ] **T0.2** Record baseline numbers in `bench/baseline-<date>.md` on the unmodified build, and
       optionally a Tracy/Instruments capture of one frame and one chunk save.
-      **Status 2026-12-03:** the runtime now boots (MC 1.21.114.1) but only with **manual**
-      `LC_RPATH` + ANGLE tweaks, so the numbers would not be reproducible → record the baseline
-      only after **T0.4** lands. Baseline content itself is tracked by **T0.5**.
+      **Status 2026-12-04:** **T0.4** has landed and a 90 s validation run succeeded; the final
+      baseline run/report is pending. Baseline content itself is tracked by **T0.5**.
 - [x] **T0.3** Add a short "how to reproduce" note (build flags used — e.g. `USE_SNMALLOC=OFF`,
       `GAMEWINDOW_SYSTEM` value) so deltas are comparable.
-- [ ] **T0.4 (M)** Make the macOS runtime reproducible — **unblocks every macOS run and T0.2.**
+- [x] **T0.4 (M)** Make the macOS runtime reproducible — **unblocks every macOS run and T0.2.**
+      **Done 2026-12-04:** CMake sets `BUILD_RPATH` and automatically provisions the pinned,
+      SHA-256-verified upstream v1.8.5 ANGLE frameworks for development builds. The script is
+      idempotent, supports offline `--source-dir`, and validates arm64/x86_64. Verified: clean
+      relink has exactly one `LC_RPATH`, a 90 s MC 1.21.114.1 run succeeds, and the user confirmed
+      the game launches without a crash.
       **Modules:** superproject (`CMakeLists.txt`) + new script (e.g. `bench/fetch-angle-macos.sh`
       or `scripts/`) — no submodule changes needed.
       - (a) Superproject CMake: after `add_subdirectory(mcpelauncher-client)` (root
@@ -198,10 +202,9 @@ Vulkan path therefore probably still needs an explicit way to make GLFW load the
       (and 1.26.45.1 once T1.7 lands), using
       `LABEL=baseline DURATION=90 GAME_DIR=… DATA_DIR=… CACHE_DIR=… BIN=<client> ./bench/measure.sh`.
       Include the exact git SHAs of every submodule so later deltas are attributable.
-- [ ] **T0.6 (S)** Commit the pending `bench/measure.sh` + `bench/README.md` fix (dedicated
+- [x] **T0.6 (S)** Commit the pending `bench/measure.sh` + `bench/README.md` fix (dedicated
       `GAME_DIR`/`DATA_DIR`/`CACHE_DIR` env vars so paths with spaces survive as one argv element;
-      `ARGS` remains for simple extras only). Currently **uncommitted** — commit before T0.5 so the
-      baseline is produced by a known-good harness.
+      `ARGS` remains for simple extras only). **Done in `e8bad62` (2026-12-03), pushed to `ng`.**
 
 ---
 

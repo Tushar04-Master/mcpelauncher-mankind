@@ -14,6 +14,7 @@ LABEL="${LABEL:-run}"
 BUILD_DIR="${BUILD_DIR:-cmake-build-release}"
 STRACE="${STRACE:-auto}"          # auto|never — Linux syscall counts
 SAMPLE_THREADS="${SAMPLE_THREADS:-1}"  # 1 = capture steady-state thread stacks
+SAMPLE_AT="${SAMPLE_AT:-20}"      # seconds after launch to capture thread stacks
 OUT="${OUT:-}"
 
 if [[ -z "$BIN" || ! -x "$BIN" ]]; then
@@ -36,6 +37,11 @@ ARGS_STR="$(printf '%s ' "${CMD_ARGS[@]+"${CMD_ARGS[@]}"}")"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+if [[ "$BUILD_DIR" == /* ]]; then
+  BUILD_PATH="$BUILD_DIR"
+else
+  BUILD_PATH="$REPO_ROOT/$BUILD_DIR"
+fi
 STAMP="$(date +%Y%m%d-%H%M%S)"
 OUT="${OUT:-$SCRIPT_DIR/results/$STAMP-$LABEL}"
 mkdir -p "$OUT"
@@ -52,12 +58,15 @@ now_s() { python3 -c 'import time; print(f"{time.time():.3f}")'; }
   echo "args: $ARGS_STR"
   echo "duration: $DURATION"
   echo "superproject: $(git -C "$REPO_ROOT" rev-parse HEAD 2>/dev/null)"
-  for sub in libc-shim mcpelauncher-client game-window epoll-shim; do
-    echo "$sub: $(git -C "$REPO_ROOT/$sub" rev-parse HEAD 2>/dev/null)"
-  done
-  if [[ -f "$REPO_ROOT/$BUILD_DIR/CMakeCache.txt" ]]; then
-    grep -E '^(CMAKE_BUILD_TYPE|GAMEWINDOW_SYSTEM|USE_SNMALLOC|USE_SDL3_AUDIO|BUILD_UI|USE_OWN_CURL):' \
-      "$REPO_ROOT/$BUILD_DIR/CMakeCache.txt" || true
+  echo "submodules:"
+  git -C "$REPO_ROOT" submodule status --recursive 2>/dev/null | sed 's/^/  /'
+  if [[ -f "$BUILD_PATH/CMakeCache.txt" ]]; then
+    grep -E '^(CMAKE_BUILD_TYPE|GAMEWINDOW_SYSTEM|USE_SNMALLOC|USE_SDL3_AUDIO|BUILD_UI|USE_OWN_CURL|ENABLE_DEV_PATHS|MACOS_PROVISION_ANGLE):' \
+      "$BUILD_PATH/CMakeCache.txt" || true
+  fi
+  if [[ -f "$BUILD_PATH/Frameworks/ANGLE_SOURCE.txt" ]]; then
+    echo "angle_frameworks:"
+    sed 's/^/  /' "$BUILD_PATH/Frameworks/ANGLE_SOURCE.txt"
   fi
 } > "$OUT/meta.txt"
 
@@ -77,6 +86,7 @@ echo "pid $PID (label=$LABEL, out=$OUT)"
 LAST_SIZE=0
 LAST_CHANGE="$START"
 STARTUP_PROXY=""
+THREADS_SAMPLED=0
 : > "$OUT/cpu.txt"
 for ((i = 0; i < DURATION; i++)); do
   sleep 1
@@ -89,17 +99,23 @@ for ((i = 0; i < DURATION; i++)); do
   if [[ "$SIZE" != "$LAST_SIZE" ]]; then
     LAST_SIZE="$SIZE"
     LAST_CHANGE="$NOW"
+  fi
+  if [[ -z "$STARTUP_PROXY" ]] && grep -q '\[GL\] Renderer:' "$LOG"; then
+    # Renderer-ready proxy: first observed GL renderer line (1 Hz, so ±1 s).
+    STARTUP_PROXY="$(python3 -c "print(f'{$NOW - $START:.2f}')")"
+    echo "startup proxy: ${STARTUP_PROXY}s (GL renderer ready)"
   elif [[ -z "$STARTUP_PROXY" ]] && python3 -c "import sys; sys.exit(0 if $NOW - $LAST_CHANGE >= 3 else 1)"; then
-    # Startup proxy: log has been quiet for 3s (menu reached / loading settled).
+    # Fallback for builds without the GL renderer marker.
     STARTUP_PROXY="$(python3 -c "print(f'{$NOW - $START:.2f}')")"
     echo "startup proxy: ${STARTUP_PROXY}s (log quiet 3s)"
-    if [[ "$SAMPLE_THREADS" == "1" ]]; then
-      # Steady-state stacks: catches spinning threads (e.g. sdl3audio) without root.
-      if [[ "$(uname)" == "Darwin" ]]; then
-        sample "$PID" 2 -file "$OUT/threads-sample.txt" 2>/dev/null &
-      elif command -v top >/dev/null; then
-        top -b -H -n 1 -p "$PID" > "$OUT/threads-top.txt" 2>/dev/null &
-      fi
+  fi
+  if [[ "$SAMPLE_THREADS" == "1" && "$THREADS_SAMPLED" == 0 ]] && ((i + 1 >= SAMPLE_AT)); then
+    THREADS_SAMPLED=1
+    # Fixed-delay steady-state stacks; continuous game logging cannot suppress them.
+    if [[ "$(uname)" == "Darwin" ]]; then
+      sample "$PID" 2 -file "$OUT/threads-sample.txt" 2>/dev/null &
+    elif command -v top >/dev/null; then
+      top -b -H -n 1 -p "$PID" > "$OUT/threads-top.txt" 2>/dev/null &
     fi
   fi
   ps -o %cpu= -p "$PID" 2>/dev/null | awk -v t="$NOW" '{printf "%s %s\n", t, $1}' >> "$OUT/cpu.txt"
@@ -115,10 +131,14 @@ wait "$PID" 2>/dev/null
 
 # ---- summary ----------------------------------------------------------------
 CPU_AVG="$(awk '{s+=$2; n++} END {if (n) printf "%.1f", s/n; else print "n/a"}' "$OUT/cpu.txt")"
+CPU_LAST30="$(tail -30 "$OUT/cpu.txt" | awk '{s+=$2; n++} END {if (n) printf "%.1f", s/n; else print "n/a"}')"
+RENDERER="$(sed -n 's/^.*\[GL\] Renderer: //p' "$LOG" | head -1)"
 {
   echo -e "label\t$LABEL"
   echo -e "startup_proxy_s\t${STARTUP_PROXY:-n/a}"
   echo -e "cpu_avg_percent\t$CPU_AVG"
+  echo -e "cpu_last30_avg_percent\t$CPU_LAST30"
+  echo -e "renderer\t${RENDERER:-n/a}"
   echo -e "log_lines\t$(wc -l < "$LOG" | tr -d ' ')"
   echo -e "strace_used\t$STRACE_USED"
 } > "$OUT/summary.tsv"
