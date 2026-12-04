@@ -166,6 +166,15 @@ Vulkan path therefore probably still needs an explicit way to make GLFW load the
 > **COMPLETE — 2026-12-04.** T0.1–T0.6 are done. Reproducible runtime/harness commit:
 > `c8de107`; baseline: `bench/baseline-2026-12-04.md`. The external harness deliberately records
 > frame-time histogram and macOS syscall counts as `n/a` with reasons; it does not fabricate them.
+>
+> **Instruments follow-up — investigated only, not integrated.** A later feasibility check found
+> that macOS `xctrace` works without sudo. A 15 s `Game Performance` attach to MC 1.21.114.1 did
+> produce `displayed-surfaces-interval` frame-present rows and a `syscall` table with friendly call
+> names. This is a possible future replacement for the unavailable `dtruss`/external frame metrics,
+> but it is **not part of the recorded baseline**: no parser/harness changes were retained, no new
+> baseline numbers were accepted, and the temporary traces were deleted. The trace also showed that
+> high-volume syscall data may cover only a short observed window, so any future implementation
+> must report that window and trace overhead honestly. Stopped here at user request (2026-12-04).
 
 **Size:** M · **Modules:** none (scripts + docs only) · **Blocks:** acceptance of every perf task
 
