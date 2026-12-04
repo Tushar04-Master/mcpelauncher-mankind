@@ -1,7 +1,8 @@
 # tasks.md — Project MANKIND detailed task breakdown
 
 Derived from `plan.md` in the repo root. All code references verified against the current tree
-(Dec 2026). **Last status review: 2026-12-03 — read the "Status report" section before picking work.**
+(Dec 2026). **Last status review: 2026-12-04 — T0 is complete; see `bench/baseline-2026-12-04.md`.
+The dated 2026-12-03 report below is the historical review for later-phase open issues.**
 
 **Status legend:** `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked
 **Size:** S (<1h) · M (half day) · L (1–3 days) · XL (epic, split before starting)
@@ -55,6 +56,9 @@ Audit of everything done so far: what is **done**, what is **solved**, what **re
 ### 3. Issues still open
 
 #### 3.1 The macOS runtime fix is not reproducible (highest priority)
+
+> **Resolved 2026-12-04 by T0.4 in `c8de107`:** CMake now owns the rpath and automatic,
+> SHA-256-verified ANGLE provisioning. The reproducible baseline is `bench/baseline-2026-12-04.md`.
 
 `LC_RPATH` + ANGLE frameworks currently exist only as manual tweaks to the build directory. Two
 consequences:
@@ -126,10 +130,9 @@ Vulkan path therefore probably still needs an explicit way to make GLFW load the
 
 ### 4. Recommended next actions (in order)
 
-1. **T0.4** — make the macOS runtime reproducible (script + `BUILD_RPATH` in the superproject
-   CMake). *Unblocks every future macOS run and therefore the baseline.*
-2. **T0.6 → T0.5 → T0.2** — commit the pending harness fix, then record the real baseline
-   (`bench/baseline-2026-12-03.md`) for MC 1.21.114.1.
+1. ~~**T0.4** — make the macOS runtime reproducible~~ **done 2026-12-04 in `c8de107`**.
+2. ~~**T0.6 → T0.5 → T0.2** — commit the harness fix and record the real baseline~~ **done;
+   MC 1.21.114.1 baseline: `bench/baseline-2026-12-04.md`**.
 3. **T1.7** — add `pthread_sigmask`/`ldiv`/`frexpl` to `libc-shim` → unlock MC 1.26.45.1 and
    re-baseline on a modern version.
 4. **X.2** — fix the `AGENTS.md` CodeGraph rule (either index the repo or soften the wording).
@@ -160,16 +163,20 @@ Vulkan path therefore probably still needs an explicit way to make GLFW load the
 
 ## T0 — Baseline measurement harness (prerequisite for all Phase 1–2 claims)
 
+> **COMPLETE — 2026-12-04.** T0.1–T0.6 are done. Reproducible runtime/harness commit:
+> `c8de107`; baseline: `bench/baseline-2026-12-04.md`. The external harness deliberately records
+> frame-time histogram and macOS syscall counts as `n/a` with reasons; it does not fabricate them.
+
 **Size:** M · **Modules:** none (scripts + docs only) · **Blocks:** acceptance of every perf task
 
 - [x] **T0.1** Create a benchmark script (repo root, e.g. `bench/measure.sh`) producing a TSV:
       startup time `main()` → first `eglSwapBuffers`, frame-time histogram (avg / 1% low / 0.1% low),
       and syscall counts (`dtruss` on macOS, `strace -c` on Linux) for `open`/`stat`/`epoll_ctl`/`poll`
       and `fdatasync`/`fsync`. Same MC version + same world seed + fixed 60 s fly-through path each run.
-- [ ] **T0.2** Record baseline numbers in `bench/baseline-<date>.md` on the unmodified build, and
+- [x] **T0.2** Record baseline numbers in `bench/baseline-<date>.md` on the unmodified build, and
       optionally a Tracy/Instruments capture of one frame and one chunk save.
-      **Status 2026-12-04:** **T0.4** has landed and a 90 s validation run succeeded; the final
-      baseline run/report is pending. Baseline content itself is tracked by **T0.5**.
+      **Done 2026-12-04:** `bench/baseline-2026-12-04.md`, from a 90 s MC 1.21.114.1 menu-idle
+      run on `c8de107`. No optional Tracy/Instruments capture was made.
 - [x] **T0.3** Add a short "how to reproduce" note (build flags used — e.g. `USE_SNMALLOC=OFF`,
       `GAMEWINDOW_SYSTEM` value) so deltas are comparable.
 - [x] **T0.4 (M)** Make the macOS runtime reproducible — **unblocks every macOS run and T0.2.**
@@ -184,24 +191,24 @@ Vulkan path therefore probably still needs an explicit way to make GLFW load the
         `CMakeLists.txt:156`), set the client target's `BUILD_RPATH` to
         `@loader_path/../Frameworks` so the patched GLFW's leaf-name `dlopen("libEGL.dylib")`
         resolves. Verify with `otool -l` that `LC_RPATH` is present in the built binary.
-      - (b) Provisioning script: fetch the ANGLE dylibs into `<build>/Frameworks/`:
-        `libEGL.dylib` + `libGLESv2.dylib` from the upstream `macos-builder` DMG
-        (`v0.12.2-448`, `Minecraft_Bedrock_Launcher_v0.12.2-macOS-x86_64-0.2.448_macOS_10.13.0.dmg`,
-        `hdiutil attach` → `Contents/Frameworks/` → `lipo -remove arm64` for x86_64, keep fat for
-        arm64), mirroring upstream `macos-builder` `.github/workflows/main.yml:338-383, 692-709`.
-        Document the manual fallback (build ANGLE from `minecraft-linux/angle` branch `metal-freeze`
-        for arm64). Also provision `Frameworks/mvk-angle/{libEGL,libGLESv2,libMoltenVK}.dylib` +
-        `MoltenVK_icd.json` for the MC ≥ 1.26.10 path (see T1.7c).
+      - (b) Provisioning script: fetch the ANGLE dylibs into `<build>/Frameworks/` from the pinned
+        upstream `macos-builder` **v1.8.5** `Minecraft.Bedrock.Launcher.dmg`, after verifying its
+        SHA-256 (`1faa08ed…f4`). Its universal frameworks cover arm64 and x86_64; `--archs`
+        validates the build's requested architectures. Also provision
+        `Frameworks/mvk-angle/{libEGL,libGLESv2,libMoltenVK}.dylib` + `MoltenVK_icd.json`.
+        Document the offline `--source-dir "/path/to/Contents/Frameworks"` fallback.
       - (c) Script must be idempotent, skip download when the files are already present, and print
         the exact paths it used.
       - **Acceptance:** a fresh clone → configure → build → launch MC 1.21.114.1 works **without any
         manual `install_name_tool` or manual file copying**; `bench/README.md` documents the new
         step; x86_64 and arm64 both covered.
-- [ ] **T0.5 (S)** Record the actual baseline once T0.4 is in place: `bench/baseline-2026-12-03.md`
-      with startup time, frame-time histogram, CPU-while-idle and syscall counts for MC 1.21.114.1
-      (and 1.26.45.1 once T1.7 lands), using
-      `LABEL=baseline DURATION=90 GAME_DIR=… DATA_DIR=… CACHE_DIR=… BIN=<client> ./bench/measure.sh`.
-      Include the exact git SHAs of every submodule so later deltas are attributable.
+- [x] **T0.5 (S)** Record the actual baseline once T0.4 is in place: `bench/baseline-2026-12-04.md`
+      with startup time, frame-time histogram, CPU-while-idle and syscall counts for MC 1.21.114.1,
+      using `LABEL=baseline DURATION=90 GAME_DIR=… DATA_DIR=… CACHE_DIR=… BIN=<client>
+      ./bench/measure.sh`. Include the exact git SHAs of every submodule so later deltas are
+      attributable. **Done 2026-12-04:** startup proxy 1.14 s, full-run CPU 203.1%, final-30-s
+      CPU 202.3%, all recursive SHAs and ANGLE hashes included. Frame-time histogram and macOS
+      syscall counts are explicitly `n/a` (not captured by the external harness / dtruss not run).
 - [x] **T0.6 (S)** Commit the pending `bench/measure.sh` + `bench/README.md` fix (dedicated
       `GAME_DIR`/`DATA_DIR`/`CACHE_DIR` env vars so paths with spaces survive as one argv element;
       `ARGS` remains for simple extras only). **Done in `e8bad62` (2026-12-03), pushed to `ng`.**
