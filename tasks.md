@@ -1,11 +1,149 @@
 # tasks.md — Project MANKIND detailed task breakdown
 
 Derived from `plan.md` in the repo root. All code references verified against the current tree
-(Dec 2026). **Last status review: 2026-12-04 — T0 is complete; see `bench/baseline-2026-12-04.md`.
+(Dec 2026). **Last status review: 2026-12-05 — T0 is complete; see `bench/baseline-2026-12-04.md`.
 The dated 2026-12-03 report below is the historical review for later-phase open issues.**
+
+**Work split (2026-12-05):** the remaining work is divided across three developers —
+**MAN One (macOS/arm64)**, **MAN Two (Linux/x64)** and **MAN WIN (Windows x64/arm64)**. Every open
+task carries an inline `Owner:` tag; the full matrix (tables, file ownership, waves, open decisions)
+is in the section **"Work split — MAN One / MAN Two / MAN WIN"** below.
 
 **Status legend:** `[ ]` todo · `[~]` in progress · `[x]` done · `[!]` blocked
 **Size:** S (<1h) · M (half day) · L (1–3 days) · XL (epic, split before starting)
+
+---
+
+## Work split — MAN One / MAN Two / MAN WIN (assigned 2026-12-05)
+
+Three developers, one task each, no shared file ownership. The split is fixed by hardware:
+**MAN One = macOS (arm64)**, **MAN Two = Linux (x64)**, **MAN WIN = Windows x64 + ARM64**.
+Inline `Owner:` tags on every open task are authoritative; this section is the full matrix.
+
+### MAN One — macOS (Apple Silicon)
+
+| Task | Title | Size | Module / file | Notes |
+| --- | --- | --- | --- | --- |
+| X.2 | Fix the `AGENTS.md` CodeGraph rule | S | `AGENTS.md` | Soften the wording or ask the user for `codegraph init` |
+| T1.1a | Flip `USE_SNMALLOC` default ON | S | superproject `CMakeLists.txt` | Verify the mac build; MAN Two verifies Linux |
+| T1.1c | Release flags: IPO + baseline ISA | M | superproject `CMakeLists.txt` | `-mcpu=apple-m1` / LTO gating; MAN Two supplies the Linux ISA flags |
+| T1.2a | `F_FULLFSYNC` → `fsync` | S | `libc-shim/src/common.cpp` | macOS-only I/O path |
+| T1.2b | `MCPelauncher_FULL_FSYNC=1` durability gate | S | `libc-shim/src/common.cpp` | Read the env var once, not per call |
+| T1.4a | errno translation hot path | S | `libc-shim/src/errno.h` | Drop try/catch + RAII in the noexcept C wrappers |
+| T1.7b | Register `ldiv` / `frexpl` | S | `libc-shim/src/common.cpp` | UND-symbol diff on mac (`xcrun llvm-objdump -T`) |
+| T1.6a | Asset manager move + mmap assets | S | `mcpelauncher-client/src/fake_assetmanager.cpp` | Includes the mmap follow-up (>1 MB threshold) |
+| T2.1b | Flat `vaoMap` + `lastBoundVAO` | S | `mcpelauncher-client/src/gl_core_patch.cpp` | |
+| T1.1b | Route game C allocations to snmalloc | L | `libc-shim/src/common.cpp` | Cross-allocator design spike first; MAN Two contributes the Linux inventory |
+| T1.5b | macOS mutex slab pool (64-byte slots) | M | `libc-shim/src/pthreads.cpp` | **After** MAN Two's pthreads commits |
+| T1.7c | Make the MC ≥ 1.26.10 ANGLE/Vulkan path reachable | M | `mcpelauncher-client/src/main.cpp` | mvk-angle/MoltenVK; mac decision |
+| T2.1a | ANGLE `metal` instead of `vulkan` | M | `mcpelauncher-client/src/main.cpp` | After T1.7c (per the 2026-12-03 correction) |
+| T2.1c | V8 JIT on Apple Silicon (`MAP_JIT`) | L | client + codesign/packaging | Intel/Rosetta stays `--jitless`; needs `macos-builder` access |
+| T2.3a (mac half) | Validate `GAMEWINDOW_SYSTEM=SDL3` on macOS | L | `game-window`, client | Windowing, input, gamepad, audio, DPI/resize, text input |
+| T2.3b | Flip the default to SDL3, deprecate EGLUT/GLFW | M | `game-window/BuildSettings.cmake`, root `CMakeLists.txt` | **Only after** MAN Two's Linux SDL3 pass |
+| T3.1a (client part) | C++20 fallout — client + libc-shim | L | `mcpelauncher-client`, `libc-shim` | Root standard bump owned by MAN Two |
+| T3.1b (client part) | `string_view`/`span`/flat maps in the client | L | `jni_support.cpp` (+ others) | |
+| T3.2a | `epoll-shim` rewrite (kqueue backend) | L | `epoll-shim` | **macOS-only module** per `AGENTS.md` |
+| T3.3b | Rust service layer: Xbox/MSA auth + HTTP/WS | XL | new crate + `mcpelauncher-client` (`lib_http_client*`) | tokio/reqwest/rustls; client-side integration is MAN One's |
+
+### MAN Two — Linux (x64)
+
+| Task | Title | Size | Module / file | Notes |
+| --- | --- | --- | --- | --- |
+| T0.7 (new) | Record the **Linux baseline** | M | `bench/baseline-linux-<date>.md` | `strace -c` numbers; no Linux baseline exists yet |
+| T1.3a | Zero-allocation `iorewrite` fast path | M | `libc-shim/src/iorewrite.h` | Stack/`string_view` fast path, no dangling views |
+| T1.5a | In-place `pthread_mutex_t` (40-byte Linux struct) | M | `libc-shim/src/pthreads.h/.cpp` | `static_assert` size; cond/rwlock interplay |
+| T1.5c | `pthread_once` without the `yield()` spin | S | `libc-shim/src/pthreads.cpp` | futex path (the macOS `ulock_wait` variant is MAN One's) |
+| T1.7a | `pthread_sigmask` shim | S | `libc-shim/src/pthreads.cpp` | Host wrapper + sigset conversion; no signal-disposition changes (issue #9) |
+| T1.6b | `FakeLooper::pollAll` → one `poll()` | M | `mcpelauncher-client/src/fake_looper.cpp` | Timeout-0 semantics preserved |
+| T1.6c | SDL3 audio spin → adaptive sleep | M | `mcpelauncher-client/src/jni/sdl3audio.cpp` | Matches the `fake_audio.cpp` pattern |
+| T2.2a | `eglSwapInterval` → `setSwapInterval` | S | `mcpelauncher-client/src/fake_egl.cpp` | Reconcile with the `imgui_ui.cpp` vsync source of truth |
+| T2.2b | `SwappyGL_getRefreshPeriodNanos` from SDL3 | S | `mcpelauncher-client/src/fake_swappygl.cpp` | Fall back to 60 Hz |
+| T2.2c | `eglSwapBuffers` lock-free zero-mod path | S | `mcpelauncher-client/src/fake_egl.cpp` | Atomic "callbacks registered" flag |
+| T2.3a (Linux half) | Validate SDL3 on Linux | L | `game-window`, client | `epoll-shim`/`osx-elf-header` are macOS-only, so Linux uses native epoll |
+| T3.1a (root + core) | C++20 standard bump (root, `libjnivm`, `mcpelauncher-core`) | L | root `CMakeLists.txt` + submodules | Check the tightest `cmake_minimum_required` first |
+| T3.1b (core part) | Hot-path modernization in `libjnivm` / core | L | `core_patches.cpp`, symbol resolution | |
+| T3.1c (Linux part) | Clang + ThinLTO on Linux | S | root `CMakeLists.txt` | `-march=x86-64-v2`; MAN One does the macOS side |
+| T3.2c | Zig go/no-go evaluation | M | `plan.md` (decision only) | Record the decision before any porting |
+| T3.3a | Scaffold the Cargo workspace + cbindgen + CMake link | L | new crates, root `CMakeLists.txt` | Must build arm64/x64 on both OSes; MAN WIN adds the Windows targets |
+| T3.3c | APK/XAPK extraction + asset pipeline (Rust, rayon/zip) | L | new crate + `FakeAssetManager` | Pairs with MAN One's T1.6a mmap work |
+| T3.3d | Replace `simple-ipc`/`RpcCallbackServer` with async IPC | L | `simple-ipc`, `daemon-utils` | |
+| X.1 | Make `BUILD_UI=ON` work again (Qt6 WebEngine port) | M | `mcpelauncher-webview`, root CMake | Port the webview to Qt6 or pin Qt5; MAN One mac-spot-checks |
+
+### MAN WIN — Windows x64 + ARM64
+
+| Task | Title | Size | Module / file | Notes |
+| --- | --- | --- | --- | --- |
+| T0.8 (new) | Windows toolchain + Windows baseline | M | superproject / CI | VS2022 + clang-cl + Windows SDK, CMake + Ninja, SDL3 (Win32), ARM64EC cross-tools, ANGLE D3D11/12, ETW/WPR counters (no `strace`/`dtruss` equivalent) |
+| T3.2b | Windows IOCP/wepoll backend behind the same C ABI | M | `epoll-shim` (Windows variant), `libc-shim` | **First** — it feeds T2.4c; `epoll-shim` is currently macOS-only, so Windows is a new target with an identical C ABI |
+| T2.4a | Linker memory backend → `VirtualAlloc` | M | `mcpelauncher-linker` | `PAGE_EXECUTE_READWRITE`/`PAGE_EXECUTE_READ`, W^X where possible |
+| T2.4b | ABI thunk layer for Win32 / ARM64EC calling conventions | L | `mcpelauncher-linker` + `mcpelauncher-core` | Boundary between game ABI and host; plan as its own sub-epic |
+| T2.4c | `libc-shim` Win32 filesystem/IO backends | L | `libc-shim` | Windows path semantics, `epoll` → IOCP (consumes T3.2b) |
+| T2.4d | ANGLE D3D11/12 backend behind the same FakeEGL surface | L | `mcpelauncher-client` (FakeEGL), `game-window` | Needs T2.3a (SDL3) validated first |
+| X.3 | Final disposition of `mcpelauncher-errorwindow` | S | `mcpelauncher-errorwindow` submodule | **Gated on the user's decision**; MAN WIN coordinates because the error window is needed for Windows UI builds |
+
+### Exclusive file ownership (avoid merge conflicts)
+
+| File / area | Owner |
+| --- | --- |
+| superproject `CMakeLists.txt` (options/flags) | MAN One (T1.1a, T1.1c) — MAN Two rebases for root changes (T3.1a, X.1, T3.3a) |
+| `libc-shim/src/common.cpp`, `errno.h` | **MAN One only** (T1.1b, T1.2a/b, T1.7b, T1.4a) |
+| `libc-shim/src/pthreads.h/.cpp` | **MAN Two first** (T1.5a, T1.5c, T1.7a) → then MAN One rebases for T1.5b |
+| `mcpelauncher-client/src/main.cpp` | **MAN One only** (T1.7c, T2.1a) |
+| `mcpelauncher-client/src/fake_egl.cpp` | **MAN Two only** (T2.2a, T2.2c) |
+| `mcpelauncher-client/src/fake_assetmanager.cpp` | **MAN One** (T1.6a); MAN Two's T3.3c feeds it through the interface, not by editing it |
+| `fake_looper.cpp`, `jni/sdl3audio.cpp`, `fake_swappygl.cpp` | **MAN Two** |
+| `epoll-shim` | **MAN One only** (macOS module); MAN WIN adds the Windows backend in T3.2b |
+| `game-window/BuildSettings.cmake` | **MAN One only** (T2.3b); MAN Two validates Linux |
+| Cargo workspace root (`Cargo.toml`) | **MAN Two** (T3.3a); MAN One adds its crate on top, MAN WIN adds the Windows targets |
+
+### Execution waves
+
+```
+Wave 0  MAN One: X.2, T1.1a, T1.2a/b, T1.4a, T1.6a, T1.7b, T2.1b
+        MAN Two: T0.7, T1.3a, T1.5a, T1.5c, T1.7a, T1.6b, T1.6c, T2.2a/b/c
+        MAN WIN: T0.8, T3.2b
+Wave 1  T1.7a + T1.7b → MC 1.26 boots → T1.7c → T2.1a       (MAN One)
+        T1.1b: design spike, then implementation             (MAN One + MAN Two inventory)
+        T2.3a: macOS half + Linux half in parallel            (MAN One / MAN Two)
+Wave 2  T1.5b (MAN One, after MAN Two's pthreads commits)
+        T2.1c, T3.2a                                         (MAN One)
+        T3.1a/b, T3.2c, T3.3a                                 (MAN Two)
+        T2.4a, T2.4b                                         (MAN WIN)
+Wave 3  T3.3b (MAN One), T3.3c + T3.3d (MAN Two), T2.4c + T2.4d (MAN WIN)
+        T2.3b lands only after both SDL3 halves pass        (MAN One)
+```
+
+### Cross-developer rules
+
+1. One task = one logical submodule commit + one superproject pointer bump, on a branch inside the
+   submodule (HEADs are detached). Never amend/squash submodule history from the superproject.
+2. Any `libc-shim` / `epoll-shim` change gets a build + smoke spot-check on the other two platforms
+   before merging, even when the feature targets one platform.
+3. `MAN WIN` keeps new Windows backend code in new files and touches existing shared files only at
+   narrow hook points, or sequences T2.4c **after** MAN One's and MAN Two's libc-shim commits land.
+4. `MAN WIN`'s T2.4d needs FakeEGL changes: send the D3D surface interface to MAN Two (owner of
+   `fake_egl.cpp`) to land, or agree on a joint commit.
+5. Performance claims are only comparable against the same platform's baseline: macOS =
+   `bench/baseline-2026-12-04.md`, Linux = T0.7, Windows = T0.8.
+6. Nothing in `build/`, `ext/`, `sdl3/`, `imgui/`, `.codegraph/` may be edited.
+
+### Deferred / out of scope
+
+- Windows packaging (MSI/installer, signing) — no owner yet; not scheduled.
+- The T0 Instruments/`xctrace` follow-up (investigated but not integrated, 2026-12-04) — optional
+  macOS backlog for MAN One.
+
+### Decisions still owned by the user
+
+1. **T1.7a** — real `pthread_sigmask` wrapper (recommended) vs. a no-op stub like the existing
+   signal shims.
+2. **T1.7c** — force mvk-angle (Vulkan/MoltenVK) on macOS for 1.26+, or keep the Metal ANGLE.
+3. **T1.1b** — allocator split policy for buffers crossing the game/host heap boundary.
+4. **T2.1c** — who owns codesigning/entitlements: this repo or `minecraft-linux/macos-builder`.
+5. **X.2** — run `codegraph init` in the repo root, or soften the AGENTS.md wording.
+6. **X.3** — final disposition of the `mcpelauncher-errorwindow` staged deletions.
+7. **Push credentials** — commits still need the user's credentials to reach `origin/ng` (an
+   `osxkeychain` helper is configured as of 2026-12-05).
 
 ---
 
@@ -26,7 +164,8 @@ Audit of everything done so far: what is **done**, what is **solved**, what **re
 | **Green build** (client-only, 460/460 targets, arm64 binary) | ✅ | `cmake-build-release/mcpelauncher-client/mcpelauncher-client` (9.4 MB) |
 | macOS runtime unblock: ANGLE dylibs + `LC_RPATH` → **MC 1.21.114.1 launches and runs** | ✅ build-artifact only | 30 s run, log parity with the official upstream app |
 | MC 1.26.45.1 symbol-gap analysis (full UND-symbol diff) | ✅ analysis only | see §3.2 |
-| `bench/measure.sh` path-with-spaces fix (`GAME_DIR`/`DATA_DIR`/`CACHE_DIR` → single argv element) | ⚠️ **uncommitted** | `M bench/measure.sh`, `M bench/README.md` |
+| `bench/measure.sh` path-with-spaces fix (`GAME_DIR`/`DATA_DIR`/`CACHE_DIR` → single argv element) | ✅ committed + pushed (`e8bad62`) | `git log --oneline` |
+| Work split across **MAN One / MAN Two / MAN WIN** + inline `Owner:` tags on every open task | ✅ | this file, 2026-12-05 |
 
 ### 2. Issues already solved
 
@@ -51,7 +190,8 @@ Audit of everything done so far: what is **done**, what is **solved**, what **re
    **MC 1.21.114.1 now boots and runs**, with `[GL] Renderer: ANGLE (Apple, Apple M2, OpenGL 4.1
    Metal - 91.7)` and log output indistinguishable from the installed official upstream app.
 6. **`bench/measure.sh` mangled paths containing spaces** (`-dg ~/Library/Application Support/…`)
-   → fixed via dedicated env vars; **not yet committed**.
+   → fixed via dedicated env vars; **committed in `e8bad62` and pushed** (the "uncommitted" note in
+   the table above was stale as of 2026-12-05).
 
 ### 3. Issues still open
 
@@ -122,24 +262,26 @@ Vulkan path therefore probably still needs an explicit way to make GLFW load the
 
 | # | Issue | Task |
 | --- | --- | --- |
-| a | The two earlier commits are **pushed** (verified 2026-12-03: `refs/heads/ng` = `6cfa30f`). What is **not** pushed: this status report + the new task entries + the `bench/measure.sh` fix → needs a commit + push (push needs the user's credentials: no credential-helper entry, no `gh` CLI, no SSH key here) | **X.4** |
+| a | **Resolved 2026-12-05:** every local commit is pushed — `refs/heads/ng` = `02c8c51` (T0 work, baseline, Instruments note) and the `bench/measure.sh` fix rode along in `e8bad62`. An `osxkeychain` credential helper is now configured, so pushes no longer need manual credentials | **X.4** (done) |
 | b | `AGENTS.md` says "always query CodeGraph" but the repo has **no `.codegraph/` index** and the tool declines → the rule is unusable as written | **X.2** |
 | c | `BUILD_UI=ON` is impossible: `mcpelauncher-webview` hard-requires **Qt5 + QtWebEngineWidgets**, toolchain is Qt6-only | **X.1** |
 | d | `mcpelauncher-errorwindow` still carries the user's staged deletions + a pre-existing pointer mismatch (index `ee3a95d`, HEAD `fc35090`) — **left untouched by decision** | **X.3** |
 | e | Screen recording (TCC) is not granted to this shell → `screencapture` fails; screen/video proof of a run must come from the user's own machine | — |
 
-### 4. Recommended next actions (in order)
+### 4. Recommended next actions (in order, with the 2026-12-05 owners)
 
 1. ~~**T0.4** — make the macOS runtime reproducible~~ **done 2026-12-04 in `c8de107`**.
 2. ~~**T0.6 → T0.5 → T0.2** — commit the harness fix and record the real baseline~~ **done;
    MC 1.21.114.1 baseline: `bench/baseline-2026-12-04.md`**.
-3. **T1.7** — add `pthread_sigmask`/`ldiv`/`frexpl` to `libc-shim` → unlock MC 1.26.45.1 and
-   re-baseline on a modern version.
-4. **X.2** — fix the `AGENTS.md` CodeGraph rule (either index the repo or soften the wording).
-5. **X.4** — commit + push this status report and the pending `bench/measure.sh` fix (push needs the
-   user's credentials; the two earlier commits are already on GitHub).
-6. Then resume **Milestone A**: T1.2 → T1.6a → T1.4 → T1.3 → T1.6b → T1.6c, with the baseline in
-   hand to measure against.
+3. **T0.7** (MAN Two) + **T0.8** (MAN WIN) — record the Linux and Windows baselines so all three
+   platforms have a same-platform reference.
+4. **T1.7a** (MAN Two) + **T1.7b** (MAN One) — add `pthread_sigmask`/`ldiv`/`frexpl` to `libc-shim`
+   → unlock MC 1.26.45.1, then **T1.7c** (MAN One) makes the ANGLE/Vulkan path reachable.
+5. **X.2** (MAN One, needs the user) — fix the `AGENTS.md` CodeGraph rule (index the repo or
+   soften the wording).
+6. ~~**X.4** — commit + push~~ **done 2026-12-05** (`refs/heads/ng` = `02c8c51` before this commit).
+7. Then resume **Milestone A** in parallel: MAN One → T1.2a/b, T1.4a, T1.6a; MAN Two → T1.3a,
+   T1.6b/c, T2.2a/b/c; with the per-platform baseline in hand to measure against.
 
 ---
 
@@ -149,8 +291,12 @@ Vulkan path therefore probably still needs an explicit way to make GLFW load the
   happens inside the submodule (create a branch — HEAD is detached), commit there, then commit
   the bumped pointer in the superproject. One task = one logical submodule commit + one pointer bump.
 - **Verification = it builds.** There is no test suite. Per task: `cmake -B cmake-build-release
-  -DCMAKE_BUILD_TYPE=Release && cmake --build cmake-build-release -j` (macOS is the dev machine;
-  also spot-check Linux before merging anything touching `libc-shim`/`epoll-shim`).
+  -DCMAKE_BUILD_TYPE=Release && cmake --build cmake-build-release -j` (build on the owner's
+  platform; additionally spot-check the other two platforms before merging anything touching
+  `libc-shim`/`epoll-shim`).
+- **Three developers, three platforms (2026-12-05):** MAN One = macOS/arm64, MAN Two = Linux/x64,
+  MAN WIN = Windows x64/arm64. Inline `Owner:` tags plus the "Work split" section define who takes
+  what; the exclusive file-ownership table there is what prevents merge conflicts.
 - **Definition of done for every perf task:** (1) builds clean, (2) game launches and a world
   loads on at least one recent MC version, (3) the metric it targets improves vs. the T0 baseline
   and nothing regresses in the T0 dashboard.
@@ -175,6 +321,10 @@ Vulkan path therefore probably still needs an explicit way to make GLFW load the
 > baseline numbers were accepted, and the temporary traces were deleted. The trace also showed that
 > high-volume syscall data may cover only a short observed window, so any future implementation
 > must report that window and trace overhead honestly. Stopped here at user request (2026-12-04).
+>
+> **Platform-baseline follow-ups (added 2026-12-05, after the 3-developer split):** the recorded
+> baseline covers **macOS only**. T0.7 (Linux) and T0.8 (Windows) add per-platform baselines so every
+> performance claim has a same-platform reference on all three developer machines.
 
 **Size:** M · **Modules:** none (scripts + docs only) · **Blocks:** acceptance of every perf task
 
@@ -221,6 +371,16 @@ Vulkan path therefore probably still needs an explicit way to make GLFW load the
 - [x] **T0.6 (S)** Commit the pending `bench/measure.sh` + `bench/README.md` fix (dedicated
       `GAME_DIR`/`DATA_DIR`/`CACHE_DIR` env vars so paths with spaces survive as one argv element;
       `ARGS` remains for simple extras only). **Done in `e8bad62` (2026-12-03), pushed to `ng`.**
+- [ ] **T0.7 (M) — Owner: MAN Two** Record the **Linux** baseline: `bench/baseline-linux-<date>.md`
+      with startup proxy, CPU-while-idle and `strace -c` syscall counts for MC 1.21.114.1 (and
+      1.26.45.1 once T1.7a/b land), using the same build flags as the macOS baseline
+      (`-DUSE_SNMALLOC=OFF`, `GAMEWINDOW_SYSTEM=SDL3`) and the same `LABEL`/`DURATION`/`GAME_DIR`
+      env-var contract. Record every submodule SHA, as in the macOS baseline.
+- [ ] **T0.8 (M) — Owner: MAN WIN** Stand up the **Windows** toolchain (VS2022 + clang-cl + Windows
+      SDK, CMake + Ninja, `GAMEWINDOW_SYSTEM=SDL3`, ARM64EC cross-tools) and record a Windows
+      baseline (`bench/baseline-windows-<date>.md`) using ETW/WPR counters, since the external
+      harness has no `strace`/`dtruss` equivalent there. Pin the ANGLE D3D11/12 artifact used and
+      document the offline provisioning path, mirroring T0.4.
 
 ---
 
@@ -260,10 +420,10 @@ Vulkan path therefore probably still needs an explicit way to make GLFW load the
 
 **Modules:** superproject (`CMakeLists.txt`), `libc-shim` (+ later `mcpelauncher-client`)
 
-- [ ] **T1.1a (S)** Flip `option(USE_SNMALLOC ...)` default to `ON` in root `CMakeLists.txt`
+- [ ] **T1.1a (S)** — **Owner: MAN One** — Flip `option(USE_SNMALLOC ...)` default to `ON` in root `CMakeLists.txt`
       (line 85) and confirm a clean build both with and without (`-DUSE_SNMALLOC=OFF` must still work —
       it is the fallback path). Verify `ext/snmalloc.cmake` is picked up and the static lib links.
-- [ ] **T1.1b (L)** Route game C allocations to snmalloc: in `libc-shim/src/common.cpp`
+- [ ] **T1.1b (L)** — **Owner: MAN One** — Route game C allocations to snmalloc: in `libc-shim/src/common.cpp`
       `add_malloc_shimmed_symbols` (line 632, registered at 1162), map `malloc`, `calloc`, `realloc`,
       `free`, `memalign`, `posix_memalign` (and check what `malloc_usable_size`/`mallinfo` do) to
       snmalloc entry points instead of `::malloc`-family.
@@ -273,7 +433,7 @@ Vulkan path therefore probably still needs an explicit way to make GLFW load the
         cross-boundary transfers (e.g. `FakeAssetManager` buffers, JNI `GetStringUTFChars`, thread
         start args) and either keep those on host `::malloc` or route *all* of them uniformly.
       - Add `static_assert`s on sizes; add a debug-only "freed with wrong allocator" canary run.
-- [ ] **T1.1c (M)** Release flags: enable `-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON` and baseline
+- [ ] **T1.1c (M)** — **Owner: MAN One** — Release flags: enable `-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON` and baseline
       ISA flags (`-march=x86-64-v2` on Linux x86_64; `-mcpu=apple-m1` on macOS arm64) — gated so
       generic/distro builds can still target baseline. Measure with T0 (startup target: >30% combined
       with T1.6).
@@ -284,9 +444,9 @@ Vulkan path therefore probably still needs an explicit way to make GLFW load the
 
 **Modules:** `libc-shim`
 
-- [ ] **T1.2a** In `libc-shim/src/common.cpp:451` (`shim::fdatasync`, currently `::fcntl(fildes,
+- [ ] **T1.2a** — **Owner: MAN One** — In `libc-shim/src/common.cpp:451` (`shim::fdatasync`, currently `::fcntl(fildes,
       F_FULLFSYNC)`), replace with `::fsync(fildes)` as the default.
-- [ ] **T1.2b** Gate strict durability behind an env var (e.g. `MCPelauncher_FULL_FSYNC=1`) restoring
+- [ ] **T1.2b** — **Owner: MAN One** — Gate strict durability behind an env var (e.g. `MCPelauncher_FULL_FSYNC=1`) restoring
       `F_FULLFSYNC`; document in README or launcher help. Match on the env var once at first use, not
       per call.
 - **Acceptance:** T0 chunk-save latency trace shows the 10–50 ms flush spikes gone (metric:
@@ -296,7 +456,7 @@ Vulkan path therefore probably still needs an explicit way to make GLFW load the
 
 **Modules:** `libc-shim`
 
-- [ ] **T1.3a** Refactor `iorewrite0` in `libc-shim/src/iorewrite.h:5-19`: stack buffer
+- [ ] **T1.3a** — **Owner: MAN Two** — Refactor `iorewrite0` in `libc-shim/src/iorewrite.h:5-19`: stack buffer
       (`char[PATH_MAX]`) or `std::string_view` fast path when no prefix in
       `shim::rewrite_filesystem_access` matches; only heap-allocate on an actual rewrite hit.
       The two-arg variant (`iorewrite.h:35`) and the `org(...)` wrappers at lines 24/35 must keep
@@ -308,7 +468,7 @@ Vulkan path therefore probably still needs an explicit way to make GLFW load the
 
 **Modules:** `libc-shim`
 
-- [ ] **T1.4a** In `libc-shim/src/errno.h` (around lines 48–67): remove `try/catch` and the RAII
+- [ ] **T1.4a** — **Owner: MAN One** — In `libc-shim/src/errno.h` (around lines 48–67): remove `try/catch` and the RAII
       `make_destroy_invoker` from the noexcept C wrappers (`read`, `write`, `close`, `lseek`);
       translate errno only when the host call returns `-1`.
 - **Acceptance:** builds clean with `-fno-exceptions`-ish assumptions intact; T0 frame-time smoke.
@@ -317,15 +477,15 @@ Vulkan path therefore probably still needs an explicit way to make GLFW load the
 
 **Modules:** `libc-shim`
 
-- [ ] **T1.5a (M, Linux)** In-place `pthread_mutex_t`: store Linux's 40-byte
+- [ ] **T1.5a (M, Linux)** — **Owner: MAN Two** — In-place `pthread_mutex_t`: store Linux's 40-byte
       `::pthread_mutex_t` directly inside `bionic::pthread_mutex_t` (`int32_t data[10]`), see
       `libc-shim/src/pthreads.h:90-116` + `pthreads.cpp:307-346`. Removes a `malloc` + indirection
       per lock/unlock. `static_assert(sizeof(::pthread_mutex_t) <= sizeof(bionic::pthread_mutex_t))`.
       Check `PTHREAD_MUTEX_INITIALIZER`-style constants and cond/rwlock interplay.
-- [ ] **T1.5b (M, macOS)** `sizeof(::pthread_mutex_t) == 64` > 40 bytes, so in-place doesn't fit:
+- [ ] **T1.5b (M, macOS)** — **Owner: MAN One** — `sizeof(::pthread_mutex_t) == 64` > 40 bytes, so in-place doesn't fit:
       replace per-mutex `malloc`/`free` with a lock-free slab pool of 64-byte slots. Same for cond
       vars if the same pattern exists.
-- [ ] **T1.5c (S)** `shim::pthread_once` (`pthreads.cpp:498-512`): replace the
+- [ ] **T1.5c (S)** — **Owner: MAN Two (futex) + MAN One (macOS ulock_wait)** — `shim::pthread_once` (`pthreads.cpp:498-512`): replace the
       `std::this_thread::yield()` spin at line 511 with `::pthread_once` semantics or a futex/ulock
       wait (`ulock_wait` on macOS / `futex` on Linux).
 - **Acceptance:** stress test — world load + 10-min gameplay + world save on both platforms;
@@ -336,14 +496,14 @@ Vulkan path therefore probably still needs an explicit way to make GLFW load the
 
 **Modules:** `mcpelauncher-client`
 
-- [ ] **T1.6a (S)** `fake_assetmanager.cpp:61`: `ret->buffer = content;` → `ret->buffer =
+- [ ] **T1.6a (S)** — **Owner: MAN One** — `fake_assetmanager.cpp:61`: `ret->buffer = content;` → `ret->buffer =
       std::move(content);` (verify `AAsset` lifetime — buffer must outlive the asset handle).
       Follow-up: mmap large read-only assets instead of heap copies (size threshold, e.g. >1 MB).
-- [ ] **T1.6b (M)** `fake_looper.cpp:126-156` `FakeLooper::pollAll`: replace the per-FD
+- [ ] **T1.6b (M)** — **Owner: MAN Two** — `fake_looper.cpp:126-156` `FakeLooper::pollAll`: replace the per-FD
       `poll(&f, 1, 0)` loop at line 145 with one `poll(fds.data(), fds.size(), 0)` per call, then
       dispatch ready FDs. Preserve `ALooper_pollAll` callback semantics (`jni_support.cpp:340`
       drains with timeout 0 — must not block).
-- [ ] **T1.6c (M)** `jni/sdl3audio.cpp:39-50`: replace the `sleep_for(1ns)` spin (lines 40/49) with
+- [ ] **T1.6c (M)** — **Owner: MAN Two** — `jni/sdl3audio.cpp:39-50`: replace the `sleep_for(1ns)` spin (lines 40/49) with
       an adaptive sleep or a pull-based SDL3 audio stream callback, matching the pattern in
       `fake_audio.cpp` (~line 113).
 - **Acceptance:** T0 startup target (>30% with T1.1) and CPU-while-idle-in-menu drops measurably
@@ -360,7 +520,7 @@ is an upstream gap, not a local regression. A full UND-symbol diff (1.21.114.1 =
 game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
 `libc++_shared.so`, `libfmod.so`).
 
-- [ ] **T1.7a (S)** Implement and register `pthread_sigmask` in `libc-shim/src/pthreads.cpp`
+- [ ] **T1.7a (S)** — **Owner: MAN Two** — Implement and register `pthread_sigmask` in `libc-shim/src/pthreads.cpp`
       (alongside the other `add_pthread_shimmed_symbols` entries, registered at `pthreads.cpp:534-601`).
       - **Constraint:** libc-shim's existing signal shims (`signal`, `sigaction`, `sigprocmask`,
         `sigemptyset`, `sigfillset`, `sigaddset`) are **deliberate no-op stubs**
@@ -372,7 +532,7 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
       - Note the Android/bionic `sigset_t` layout differs from the host's → a naive cast corrupts
         the set. Add a `static_assert` on the sizes and a conversion helper (mask words by
         `sizeof`/bit width), and verify with a test that sets and restores the mask.
-- [ ] **T1.7b (S)** Make `ldiv` and `frexpl` reachable in the linker's `"libc.so"` namespace.
+- [ ] **T1.7b (S)** — **Owner: MAN One** — Make `ldiv` and `frexpl` reachable in the linker's `"libc.so"` namespace.
       Both exist in macOS libSystem but are not registered by libc-shim. Add thin shims (or register
       the host implementations the same way `libm` is registered in
       `mcpelauncher-core/src/minecraft_utils.cpp:53-64` → `HybrisUtils::loadLibraryOS`) — prefer the
@@ -380,7 +540,7 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
       - **Verification method:** re-run the UND-symbol diff
       (`xcrun llvm-objdump -T` on the stripped `libminecraftpe.so`; `nm`/`dyld_info` do not work on
       it) and confirm zero new plain-C symbols are unresolved for 1.26.45.1.
-- [ ] **T1.7c (M)** Make the MC ≥ 1.26.10 ANGLE/Vulkan path actually reachable.
+- [ ] **T1.7c (M)** — **Owner: MAN One** — Make the MC ≥ 1.26.10 ANGLE/Vulkan path actually reachable.
       `mcpelauncher-client/src/main.cpp:250-275` already sets `ANGLE_DEFAULT_PLATFORM=vulkan`,
       `VK_ICD_FILENAMES` and the weak `elg_lib` (`main.cpp:100`, `:257`) to point at
       `…/Frameworks/mvk-angle/` (ANGLE-Vulkan + MoltenVK 1.4.1 — verified working: *"Created 3
@@ -403,7 +563,7 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
 
 **Modules:** `mcpelauncher-client`
 
-- [ ] **T2.1a (M)** `main.cpp:258`: currently `setenv("ANGLE_DEFAULT_PLATFORM", "vulkan", true)`.
+- [ ] **T2.1a (M)** — **Owner: MAN One** — `main.cpp:258`: currently `setenv("ANGLE_DEFAULT_PLATFORM", "vulkan", true)`.
       Switch macOS to `"metal"` (GLES → ANGLE → Metal, dropping the MoltenVK hop). Gate per-platform;
       keep `vulkan` fallback behind an env override. Compare FPS/frame-pacing with T0.
       **Correction from the 2026-12-03 audit:** this `setenv` lives inside the
@@ -413,10 +573,10 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
       line reads `ANGLE (Apple, Apple M2, OpenGL 4.1 Metal - 91.7)`. Sequence this task **after
       T1.7c**, which decides which ANGLE build each MC version loads — otherwise the env var is
       being tuned against the wrong binary.
-- [ ] **T2.1b (S)** `gl_core_patch.cpp:11` (`vaoMap`, used in `glUseProgram` ~lines 81-89 per plan):
+- [ ] **T2.1b (S)** — **Owner: MAN One** — `gl_core_patch.cpp:11` (`vaoMap`, used in `glUseProgram` ~lines 81-89 per plan):
       replace `std::unordered_map<unsigned int, unsigned int>` with a flat vector indexed by program
       ID and cache `lastBoundVAO` to skip redundant `glBindVertexArray`.
-- [ ] **T2.1c (L)** V8 JIT on Apple Silicon: `main.cpp:152-153` passes `--jitless` (comment explains
+- [ ] **T2.1c (L)** — **Owner: MAN One** — V8 JIT on Apple Silicon: `main.cpp:152-153` passes `--jitless` (comment explains
       why). Replace with `MAP_JIT` + `com.apple.security.cs.allow-jit` entitlement; keep `--jitless`
       on Intel/Rosetta until proven stable. Requires codesign changes in the DMG/packaging flow
       (macos-builder) — verify with a locally signed build first.
@@ -427,15 +587,15 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
 
 **Modules:** `mcpelauncher-client` (+ `game-window` if `setSwapInterval` is missing on a backend)
 
-- [ ] **T2.2a (S)** `fake_egl.cpp:129`: wire up the commented-out
+- [ ] **T2.2a (S)** — **Owner: MAN Two** — `fake_egl.cpp:129`: wire up the commented-out
       `((GameWindow *)currentDrawSurface)->setSwapInterval(interval);` in `eglSwapInterval`.
       Reconcile with `imgui_ui.cpp:412/731` which already drives window-level vsync from settings —
       one source of truth for swap interval.
-- [ ] **T2.2b (S)** `fake_swappygl.cpp:7-10`: implement `SwappyGL_getRefreshPeriodNanos` and
+- [ ] **T2.2b (S)** — **Owner: MAN Two** — `fake_swappygl.cpp:7-10`: implement `SwappyGL_getRefreshPeriodNanos` and
       `SwappyGL_getSupportedRefreshPeriodsNS` from SDL3 display refresh metadata (fall back to 60 Hz).
       `SwappyGL_setSwapIntervalNS` (line 14) is currently a no-op stub — connect or keep stubbed
       with a comment.
-- [ ] **T2.2c (S)** `fake_egl.cpp:114-119`: `eglSwapBuffers` uses `try_lock` on
+- [ ] **T2.2c (S)** — **Owner: MAN Two** — `fake_egl.cpp:114-119`: `eglSwapBuffers` uses `try_lock` on
       `swapBuffersCallbacksLock`; per plan, guard with an atomic "callbacks registered" flag so the
       zero-mod case takes no lock at all. Note: hooks can be registered at runtime
       (`fake_egl.cpp:160-162`) — flag update must be synchronized with registration.
@@ -446,10 +606,10 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
 
 **Modules:** `game-window`, superproject
 
-- [ ] **T2.3a** Validate `GAMEWINDOW_SYSTEM=SDL3` end-to-end on macOS and Linux: windowing, input,
+- [ ] **T2.3a** — **Owner: MAN One (macOS half) + MAN Two (Linux half)** — Validate `GAMEWINDOW_SYSTEM=SDL3` end-to-end on macOS and Linux: windowing, input,
   gamepad (`gamecontrollerdb`), audio (`USE_SDL3_AUDIO`), DPI/resize, text input
   (`text_input_handler.cpp`).
-- [ ] **T2.3b** Flip `GAMEWINDOW_SYSTEM_DEFAULT` (`game-window/BuildSettings.cmake`) to SDL3 once
+- [ ] **T2.3b** — **Owner: MAN One (lands after MAN Two's Linux pass)** — Flip `GAMEWINDOW_SYSTEM_DEFAULT` (`game-window/BuildSettings.cmake`) to SDL3 once
   T2.3a passes; then delete or deprecate EGLUT/GLFW paths and the `eglut`/`linux-gamepad` submodule
   wiring in root `CMakeLists.txt` (lines 106-111) — as a separate cleanup commit.
 - **Acceptance:** default build uses SDL3 on both platforms; EGLUT/GLFW still buildable until the
@@ -459,12 +619,12 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
 
 **Modules:** `mcpelauncher-linker`, `libc-shim`, `epoll-shim`, `game-window`, superproject
 
-- [ ] **T2.4a** Linker memory backend: `mcpelauncher-linker` virtual-memory mapping → `VirtualAlloc`
+- [ ] **T2.4a** — **Owner: MAN WIN** — Linker memory backend: `mcpelauncher-linker` virtual-memory mapping → `VirtualAlloc`
       (`PAGE_EXECUTE_READWRITE`/`PAGE_EXECUTE_READ`), W^X where possible.
-- [ ] **T2.4b** ABI thunk layer for Win32/ARM64EC calling conventions at the game boundary.
-- [ ] **T2.4c** `libc-shim` Win32 filesystem/IO backends (paths, `epoll` → IOCP — coordinate with
+- [ ] **T2.4b** — **Owner: MAN WIN** — ABI thunk layer for Win32/ARM64EC calling conventions at the game boundary.
+- [ ] **T2.4c** — **Owner: MAN WIN** — `libc-shim` Win32 filesystem/IO backends (paths, `epoll` → IOCP — coordinate with
       T3.2b).
-- [ ] **T2.4d** ANGLE D3D11/12 backend behind the same FakeEGL surface; SDL3 window already has
+- [ ] **T2.4d** — **Owner: MAN WIN** — ANGLE D3D11/12 backend behind the same FakeEGL surface; SDL3 window already has
       Win32 support (T2.3 helps here).
 - **Acceptance (epic-level):** MC Bedrock boots to menu on Windows x64 with software rendering,
   then hardware rendering. Each sub-epic gets its own plan before work starts.
@@ -477,14 +637,14 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
 
 **Modules:** `libjnivm`, `mcpelauncher-core`, root CMake
 
-- [ ] **T3.1a** Bump `CMAKE_CXX_STANDARD` (root `CMakeLists.txt:5` sets 17) to 20; fix fallout
+- [ ] **T3.1a** — **Owner: MAN Two (root CMake + libjnivm + core) + MAN One (client + libc-shim fallout)** — Bump `CMAKE_CXX_STANDARD` (root `CMakeLists.txt:5` sets 17) to 20; fix fallout
   submodule-by-submodule (each submodule has its own CMakeLists — check the tightest
   `cmake_minimum_required` first, e.g. `mcpelauncher-client` declares 2.6...4.0).
-- [ ] **T3.1b** Hot-path modernization: `std::string_view`/`std::span` in JNI descriptor handling and
+- [ ] **T3.1b** — **Owner: MAN Two (libjnivm + core) + MAN One (client: jni_support)** — Hot-path modernization: `std::string_view`/`std::span` in JNI descriptor handling and
   symbol resolution; flat hash maps (`ankerl::unordered_dense` or `absl::flat_hash_map`) replacing
   `std::unordered_map` in `core_patches.cpp:60`, `fake_egl.cpp:25/166`, `jni_support.cpp` symbol
   tables — measure before/after with T0.
-- [ ] **T3.1c** Clang + ThinLTO across macOS and Linux builds (supersedes/extends T1.1c's LTO flag).
+- [ ] **T3.1c** — **Owner: MAN One (macOS) + MAN Two (Linux)** — Clang + ThinLTO across macOS and Linux builds (supersedes/extends T1.1c's LTO flag).
 - **Acceptance:** identical behavior with sanitizers (ASan/UBSan build) on a smoke run; T0 shows
   reduced per-call allocation counts.
 
@@ -492,11 +652,11 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
 
 **Modules:** `epoll-shim`, optionally `libc-shim`, `mcpelauncher-linker`
 
-- [ ] **T3.2a** Rewrite `epoll-shim/src/epoll.c` (~lines 32-108 encode per-FD state in 12 kevents):
+- [ ] **T3.2a** — **Owner: MAN One** — Rewrite `epoll-shim/src/epoll.c` (~lines 32-108 encode per-FD state in 12 kevents):
       in-process user-space FD state table so `epoll_ctl` is 1 syscall instead of ~5. kqueue remains
       the kernel backend; add benchmarks (T0 `epoll_ctl` counts must drop).
-- [ ] **T3.2b** Windows IOCP/wepoll backend behind the same C ABI (feeds T2.4c).
-- [ ] **T3.2c (optional, decide after T3.2a)** Evaluate Zig for `libc-shim`/`mcpelauncher-linker`
+- [ ] **T3.2b** — **Owner: MAN WIN** — Windows IOCP/wepoll backend behind the same C ABI (feeds T2.4c).
+- [ ] **T3.2c (optional, decide after T3.2a)** — **Owner: MAN Two** — Evaluate Zig for `libc-shim`/`mcpelauncher-linker`
       to guarantee zero hidden allocations + unified cross-compilation. Go/no-go decision recorded
       in `plan.md` before any code is ported.
 - **Acceptance:** MC gameplay regression pass on macOS + Linux; `strace -c` shows the predicted
@@ -507,14 +667,14 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
 **Modules:** new crate(s) + `msa-daemon-client`, `simple-ipc`, `daemon-utils`, `mcpelauncher-client`
 (`jni/lib_http_client*`)
 
-- [ ] **T3.3a** Scaffold: Cargo workspace, `cbindgen` C ABI, staticlib linked from CMake
+- [ ] **T3.3a** — **Owner: MAN Two (+ MAN WIN: Windows targets)** — Scaffold: Cargo workspace, `cbindgen` C ABI, staticlib linked from CMake
   (must work for macOS arm64/x64 + Linux x64/arm64; document toolchain requirements).
-- [ ] **T3.3b** Migrate Xbox Live / MSA auth + HTTP/WS (`lib_http_client`,
+- [ ] **T3.3b** — **Owner: MAN One** — Migrate Xbox Live / MSA auth + HTTP/WS (`lib_http_client`,
   `lib_http_client_websocket.cpp`, `msa-daemon-client`) to `tokio` + `reqwest` + `rustls`.
-- [ ] **T3.3c** APK/XAPK extraction & asset pipeline (`mcpelauncher-apkinfo`,
+- [ ] **T3.3c** — **Owner: MAN Two** — APK/XAPK extraction & asset pipeline (`mcpelauncher-apkinfo`,
   `FakeAssetManager` backing): parallel ZIP (`rayon` + `zip`), mmap'd assets (completes T1.6a's
   follow-up).
-- [ ] **T3.3d** Replace `simple-ipc`/`RpcCallbackServer` with a cross-platform async IPC channel.
+- [ ] **T3.3d** — **Owner: MAN Two** — Replace `simple-ipc`/`RpcCallbackServer` with a cross-platform async IPC channel.
 - **Acceptance:** Xbox login flow works end-to-end against the webview + daemon paths; no C++/Rust
   memory ownership across the FFI boundary without documented ownership rules.
 
@@ -525,17 +685,21 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
 These do not affect runtime performance; they keep the repo/tooling usable. X.2 and X.4 are small
 and unblock the rest of the work.
 
-- [ ] **X.1 (M)** Make `BUILD_UI=ON` possible again: `mcpelauncher-webview` hard-requires
+- [ ] **X.1 (M)** — **Owner: MAN Two** — Make `BUILD_UI=ON` possible again: `mcpelauncher-webview` hard-requires
       **Qt5 + QtWebEngineWidgets** (`find_package(Qt5 ... WebEngineWidgets)` in its CMakeLists) but
       the toolchain here is Qt6-only (Qt 6.12 installed). Either port the webview submodule to
       Qt6/QtWebEngineWidgets or pin a Qt5 toolchain for UI builds. Until then all local builds use
       `-DBUILD_UI=OFF` (client-only) and the error-window/webview UI paths are untested.
-- [ ] **X.2 (S)** Fix the `AGENTS.md` "Tooling & Token Rules" section: it mandates querying the
+- [ ] **X.2 (S)** — **Owner: MAN One (needs user decision: codegraph init)** — Fix the `AGENTS.md` "Tooling & Token Rules" section: it mandates querying the
       **CodeGraph** MCP tools, but this repo has **no `.codegraph/` index** and the tool declines
       every query. Either soften the rule to "query CodeGraph when a `.codegraph/` index exists,
       otherwise use grep/read", or have the user run `codegraph init` in the repo root (their
       decision — indexing is explicitly the user's call).
-- [ ] **X.3 (S)** Decide the final disposition of the `mcpelauncher-errorwindow` submodule: its 8
+      **Update 2026-12-05:** `AGENTS.md` gained a "Codebase Navigation & Review Rules" section
+      (`code-review-graph` MCP tools), but the repo still has **no `.codegraph/` index** (verified
+      2026-12-05), so the rule is still not executable until the user runs `codegraph init` — or the
+      wording is softened to be conditional on an index existing.
+- [ ] **X.3 (S)** — **Owner: MAN WIN (needs user decision)** — Decide the final disposition of the `mcpelauncher-errorwindow` submodule: its 8
       files are still **staged for deletion** in the submodule worktree and the superproject index
       (`ee3a95d`) differs from the submodule HEAD (`fc35090`). Current state builds fine because
       the worktree files were restored (index untouched). Either commit the deletion in the
@@ -545,9 +709,9 @@ and unblock the rest of the work.
       `6cbe9ca` (AGENTS.md / plan.md / tasks.md) and `6cfa30f` (T0 harness).
       **Done — verified 2026-12-03** via `git ls-remote origin ng` and the GitHub commits API:
       `refs/heads/ng` = `6cfa30ff27a04db351010107e41f2e6dd9a2679c`, with `6cbe9ca` as its parent.
-      **Remaining:** the new tasks in this file (status report + T0.4–T0.6 / T1.7 / X.1–X.4) and the
-      pending `bench/measure.sh` fix still need a commit + push (push needs the user's
-      credentials — no HTTPS credential-helper entry, no `gh` CLI, no SSH key in this environment).
+      **Remaining (2026-12-05):** none — `refs/heads/ng` = `02c8c51`; the only superproject change
+      since then is this work-split update. The `osxkeychain` credential helper is configured, so
+      `git push origin ng` works directly.
 
 ---
 
