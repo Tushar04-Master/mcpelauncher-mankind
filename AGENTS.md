@@ -1,5 +1,9 @@
 # AGENTS.md
 
+## Codebase Navigation & Review Rules
+- Always use `code-review-graph` MCP tools (`query_graph`, `get_impact_radius`, `detect_changes`, `get_review_context`) BEFORE reading whole files or running broad grep searches.
+- Only read full source files after identifying the exact target functions or blast radius from the knowledge graph.
+
 ## Tooling & Token Rules
 - Always query **CodeGraph** MCP tools to trace C++ symbols, call chains, and cross-submodule references before grepping or reading full files.
 - Never read or search inside `build/`, `ext/`, `sdl3/`, `imgui/`, or `.codegraph/`.
