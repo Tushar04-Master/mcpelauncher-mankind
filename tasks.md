@@ -4,6 +4,9 @@ Derived from `plan.md` in the repo root. All code references verified against th
 (Dec 2026). **Last status review: 2026-12-05 — T0 is complete; see `bench/baseline-2026-12-04.md`.
 The dated 2026-12-03 report below is the historical review for later-phase open issues.**
 
+**Latest update: 2026-12-08 — MAN One's Wave 0 (X.2, T1.1a, T1.2a/b, T1.4a, T1.6a, T1.7b, T2.1b) is
+committed on local branches; see "MAN One — Wave 0 complete" below. Not pushed, not smoke-run.**
+
 **Work split (2026-12-05):** the remaining work is divided across three developers —
 **MAN One (macOS/arm64)**, **MAN Two (Linux/x64)** and **MAN WIN (Windows x64/arm64)**. Every open
 task carries an inline `Owner:` tag; the full matrix (tables, file ownership, waves, open decisions)
@@ -24,15 +27,15 @@ Inline `Owner:` tags on every open task are authoritative; this section is the f
 
 | Task | Title | Size | Module / file | Notes |
 | --- | --- | --- | --- | --- |
-| X.2 | Fix the `AGENTS.md` CodeGraph rule | S | `AGENTS.md` | Soften the wording or ask the user for `codegraph init` |
-| T1.1a | Flip `USE_SNMALLOC` default ON | S | superproject `CMakeLists.txt` | Verify the mac build; MAN Two verifies Linux |
+| X.2 | Fix the `AGENTS.md` CodeGraph rule | S | `AGENTS.md` | ✅ done 2026-12-08 |
+| T1.1a | Flip `USE_SNMALLOC` default ON | S | superproject `CMakeLists.txt` | ✅ done 2026-12-08 (mac); MAN Two verifies Linux |
 | T1.1c | Release flags: IPO + baseline ISA | M | superproject `CMakeLists.txt` | `-mcpu=apple-m1` / LTO gating; MAN Two supplies the Linux ISA flags |
-| T1.2a | `F_FULLFSYNC` → `fsync` | S | `libc-shim/src/common.cpp` | macOS-only I/O path |
-| T1.2b | `MCPelauncher_FULL_FSYNC=1` durability gate | S | `libc-shim/src/common.cpp` | Read the env var once, not per call |
-| T1.4a | errno translation hot path | S | `libc-shim/src/errno.h` | Drop try/catch + RAII in the noexcept C wrappers |
-| T1.7b | Register `ldiv` / `frexpl` | S | `libc-shim/src/common.cpp` | UND-symbol diff on mac (`xcrun llvm-objdump -T`) |
-| T1.6a | Asset manager move + mmap assets | S | `mcpelauncher-client/src/fake_assetmanager.cpp` | Includes the mmap follow-up (>1 MB threshold) |
-| T2.1b | Flat `vaoMap` + `lastBoundVAO` | S | `mcpelauncher-client/src/gl_core_patch.cpp` | |
+| T1.2a | `F_FULLFSYNC` → `fsync` | S | `libc-shim/src/common.cpp` | ✅ done 2026-12-08 |
+| T1.2b | `MCPelauncher_FULL_FSYNC=1` durability gate | S | `libc-shim/src/common.cpp` | ✅ done 2026-12-08 (README docs still owed) |
+| T1.4a | errno translation hot path | S | `libc-shim/src/errno.h` | ✅ done 2026-12-08 |
+| T1.7b | Register `ldiv` / `frexpl` | S | `libc-shim/src/common.cpp` | ✅ done 2026-12-08; `frexpl` is ABI-translated on arm64, not forwarded |
+| T1.6a | Asset manager move + mmap assets | S | `mcpelauncher-client/src/fake_assetmanager.cpp` | ✅ done 2026-12-08, mmap follow-up included |
+| T2.1b | Flat `vaoMap` + `lastBoundVAO` | S | `mcpelauncher-client/src/gl_core_patch.cpp` | ✅ done 2026-12-08 |
 | T1.1b | Route game C allocations to snmalloc | L | `libc-shim/src/common.cpp` | Cross-allocator design spike first; MAN Two contributes the Linux inventory |
 | T1.5b | macOS mutex slab pool (64-byte slots) | M | `libc-shim/src/pthreads.cpp` | **After** MAN Two's pthreads commits |
 | T1.7c | Make the MC ≥ 1.26.10 ANGLE/Vulkan path reachable | M | `mcpelauncher-client/src/main.cpp` | mvk-angle/MoltenVK; mac decision |
@@ -100,6 +103,7 @@ Inline `Owner:` tags on every open task are authoritative; this section is the f
 
 ```
 Wave 0  MAN One: X.2, T1.1a, T1.2a/b, T1.4a, T1.6a, T1.7b, T2.1b
+         -> DONE 2026-12-08 (see "MAN One — Wave 0 complete" below); no smoke run yet
         MAN Two: T0.7, T1.3a, T1.5a, T1.5c, T1.7a, T1.6b, T1.6c, T2.2a/b/c
         MAN WIN: T0.8, T3.2b
 Wave 1  T1.7a + T1.7b → MC 1.26 boots → T1.7c → T2.1a       (MAN One)
@@ -384,7 +388,28 @@ Vulkan path therefore probably still needs an explicit way to make GLFW load the
 
 ---
 
-## Progress note — 2026-12-01 (before any Phase 1 work)
+## MAN One — Wave 0 complete (2026-12-08, macOS/arm64)
+
+All eight Wave 0 tasks landed as separate submodule commits + superproject pointer bumps on local
+branches (`man-one/wave0` in `libc-shim`, `mcpelauncher-client` and the superproject). Nothing is
+pushed yet — X.4's note about push credentials still applies, and per the cross-developer rules
+MAN Two should spot-check the Linux side of the `libc-shim` changes before they go to `origin/ng`.
+
+| Task | Submodule commit | What was actually verified |
+| --- | --- | --- |
+| X.2 | superproject `9759a1d` | wording now conditional on an index existing |
+| T1.1a | superproject `b541bc5` + client `52b5de8` | `ON` links and `operator new` reaches `snmalloc::CoreAllocator::small_alloc`; `OFF` builds with zero snmalloc symbols |
+| T1.2a/b | libc-shim `e0a0ed9` | full client build + link, arm64 |
+| T1.4a | libc-shim `a232c66` | full client build + link, arm64 |
+| T1.7b | libc-shim `c20edc7` | UND-symbol diff on both installed MC versions; `frexpl` checked bit-exact against a quad driven through v0 |
+| T1.6a | client `70bef06` | full client build + link, arm64 |
+| T2.1b | client `68f455f` | full client build + link, arm64 |
+
+Not yet done, deliberately: none of this has been run against the game (no MC launch, no T0
+measurement), because the acceptance criterion "MC launches and a world loads" needs the user's
+machine and screen-recording permission. The `USE_SNMALLOC=ON` build is also the first one to
+route `operator new` through snmalloc, so a smoke run is the next real gate. T1.2b's README/help
+documentation is still outstanding.
 
 > Superseded by the **Status report — 2026-12-03** above. Kept for history.
 
@@ -420,7 +445,16 @@ Vulkan path therefore probably still needs an explicit way to make GLFW load the
 
 **Modules:** superproject (`CMakeLists.txt`), `libc-shim` (+ later `mcpelauncher-client`)
 
-- [ ] **T1.1a (S)** — **Owner: MAN One** — Flip `option(USE_SNMALLOC ...)` default to `ON` in root `CMakeLists.txt`
+- [x] **T1.1a (S)** — **Owner: MAN One** — Flip `option(USE_SNMALLOC ...)` default to `ON` in root `CMakeLists.txt`
+      **Done 2026-12-08 (macOS arm64):** verifying it surfaced that `USE_SNMALLOC=ON` could not
+      configure at all — `mcpelauncher-client` mixed the plain and keyword forms of
+      `target_link_libraries` (CMP0023), and snmalloc 0.6.1's `Config::Backend::template
+      get_metaentry(...)` trips clang's `-Wmissing-template-arg-list-after-template-kw`. Both fixed in
+      the client submodule (the keyword is redundant, so only that one warning is silenced, only for
+      `override/new.cc`). Confirmed both configs: `ON` links and `operator new` lands in
+      `snmalloc::CoreAllocator::small_alloc`; `-DUSE_SNMALLOC=OFF` builds with zero snmalloc symbols.
+      `ext/snmalloc.cmake` is header-only (`SNMALLOC_HEADER_ONLY_LIBRARY`), so there is no separate
+      static library. **Linux side still unverified (MAN Two).**
       (line 85) and confirm a clean build both with and without (`-DUSE_SNMALLOC=OFF` must still work —
       it is the fallback path). Verify `ext/snmalloc.cmake` is picked up and the static lib links.
 - [ ] **T1.1b (L)** — **Owner: MAN One** — Route game C allocations to snmalloc: in `libc-shim/src/common.cpp`
@@ -444,11 +478,14 @@ Vulkan path therefore probably still needs an explicit way to make GLFW load the
 
 **Modules:** `libc-shim`
 
-- [ ] **T1.2a** — **Owner: MAN One** — In `libc-shim/src/common.cpp:451` (`shim::fdatasync`, currently `::fcntl(fildes,
+- [x] **T1.2a** — **Owner: MAN One** — In `libc-shim/src/common.cpp:451` (`shim::fdatasync`, currently `::fcntl(fildes,
       F_FULLFSYNC)`), replace with `::fsync(fildes)` as the default.
-- [ ] **T1.2b** — **Owner: MAN One** — Gate strict durability behind an env var (e.g. `MCPelauncher_FULL_FSYNC=1`) restoring
+      **Done 2026-12-08 (macOS arm64).**
+- [x] **T1.2b** — **Owner: MAN One** — Gate strict durability behind an env var (e.g. `MCPelauncher_FULL_FSYNC=1`) restoring
       `F_FULLFSYNC`; document in README or launcher help. Match on the env var once at first use, not
-      per call.
+      per call. **Done 2026-12-08:** `MCPelauncher_FULL_FSYNC` re-enables `F_FULLFSYNC` when set to
+      anything other than `0`/`false`/`off`, read once through a function-local static so the hot path
+      is a single check. **Still open:** the README/launcher-help documentation half is not written.
 - **Acceptance:** T0 chunk-save latency trace shows the 10–50 ms flush spikes gone (metric:
   `fdatasync`/`fsync` wall time); note the durability trade-off in the commit message.
 
@@ -468,9 +505,12 @@ Vulkan path therefore probably still needs an explicit way to make GLFW load the
 
 **Modules:** `libc-shim`
 
-- [ ] **T1.4a** — **Owner: MAN One** — In `libc-shim/src/errno.h` (around lines 48–67): remove `try/catch` and the RAII
+- [x] **T1.4a** — **Owner: MAN One** — In `libc-shim/src/errno.h` (around lines 48–67): remove `try/catch` and the RAII
       `make_destroy_invoker` from the noexcept C wrappers (`read`, `write`, `close`, `lseek`);
       translate errno only when the host call returns `-1`.
+      **Done 2026-12-08:** translation is now keyed off the return type (NULL for pointers, -1 for
+      integrals, always for the `strto*` floating-point family which reports errors only through errno),
+      with a void branch added so wrapped void functions still compile.
 - **Acceptance:** builds clean with `-fno-exceptions`-ish assumptions intact; T0 frame-time smoke.
 
 ### T1.5 pthread / concurrency hot path (plan §1.3) — L
@@ -496,9 +536,14 @@ Vulkan path therefore probably still needs an explicit way to make GLFW load the
 
 **Modules:** `mcpelauncher-client`
 
-- [ ] **T1.6a (S)** — **Owner: MAN One** — `fake_assetmanager.cpp:61`: `ret->buffer = content;` → `ret->buffer =
+- [x] **T1.6a (S)** — **Owner: MAN One** — `fake_assetmanager.cpp:61`: `ret->buffer = content;` → `ret->buffer =
       std::move(content);` (verify `AAsset` lifetime — buffer must outlive the asset handle).
       Follow-up: mmap large read-only assets instead of heap copies (size threshold, e.g. >1 MB).
+      **Done 2026-12-08, including the follow-up:** assets ≥1 MB are mapped read-only, sharing one
+      open/fstat with the read fallback so small assets keep their old syscall count. The mapping is
+      restricted to `size % pagesize != 0`, which is what guarantees a readable zero byte right after
+      the data and therefore keeps `AAsset_getBuffer` null terminated like the heap path; page-aligned
+      files would need a page past EOF (SIGBUS) and fall back to the read.
 - [ ] **T1.6b (M)** — **Owner: MAN Two** — `fake_looper.cpp:126-156` `FakeLooper::pollAll`: replace the per-FD
       `poll(&f, 1, 0)` loop at line 145 with one `poll(fds.data(), fds.size(), 0)` per call, then
       dispatch ready FDs. Preserve `ALooper_pollAll` callback semantics (`jni_support.cpp:340`
@@ -532,7 +577,19 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
       - Note the Android/bionic `sigset_t` layout differs from the host's → a naive cast corrupts
         the set. Add a `static_assert` on the sizes and a conversion helper (mask words by
         `sizeof`/bit width), and verify with a test that sets and restores the mask.
-- [ ] **T1.7b (S)** — **Owner: MAN One** — Make `ldiv` and `frexpl` reachable in the linker's `"libc.so"` namespace.
+- [x] **T1.7b (S)** — **Owner: MAN One** — Make `ldiv` and `frexpl` reachable in the linker's `"libc.so"` namespace.
+      **Done 2026-12-08 (macOS arm64):** both are registered in `add_stdlib_shimmed_symbols` /
+      `add_math_shimmed_symbols`. Confirmed against `libminecraftpe.so` that they really are UND from the
+      **LIBC** namespace and that the prebuilt bionic `libc.so` provides neither. `ldiv` is a plain
+      forward (Android and host agree on the 16-byte `ldiv_t` returned in x0/x1 — verified at the one
+      call site, `webrtc::Event::Wait`), with `static_assert`s on the layout.
+      `frexpl` is **not** a plain forward on Apple arm64 and could not be: disassembly of its single
+      caller (`absl::str_format_internal::ConvertFloatImpl<long double>`) shows the 128-bit quad passed
+      in q0 with the `int*` in x0 and the result read back from q0, while macOS's `long double` is a
+      plain double — so registering the host symbol would have read the exponent pointer out of x1.
+      The shim moves the quad through v0 (`umov`/`ins`) and runs binary128 `frexp` on the bit pattern.
+      Verified bit-exact by driving v0 directly: normals incl. negatives, smallest normal, four
+      subnormal magnitudes, zero, inf and nan.
       Both exist in macOS libSystem but are not registered by libc-shim. Add thin shims (or register
       the host implementations the same way `libm` is registered in
       `mcpelauncher-core/src/minecraft_utils.cpp:53-64` → `HybrisUtils::loadLibraryOS`) — prefer the
@@ -573,9 +630,15 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
       line reads `ANGLE (Apple, Apple M2, OpenGL 4.1 Metal - 91.7)`. Sequence this task **after
       T1.7c**, which decides which ANGLE build each MC version loads — otherwise the env var is
       being tuned against the wrong binary.
-- [ ] **T2.1b (S)** — **Owner: MAN One** — `gl_core_patch.cpp:11` (`vaoMap`, used in `glUseProgram` ~lines 81-89 per plan):
+- [x] **T2.1b (S)** — **Owner: MAN One** — `gl_core_patch.cpp:11` (`vaoMap`, used in `glUseProgram` ~lines 81-89 per plan):
       replace `std::unordered_map<unsigned int, unsigned int>` with a flat vector indexed by program
       ID and cache `lastBoundVAO` to skip redundant `glBindVertexArray`.
+      **Done 2026-12-08.** Caching the bound VAO is only safe because the game imports *no* VAO
+      function at all — checked against the dynamic symbol tables of both installed versions, there is
+      no `glBindVertexArray`/`glGenVertexArrays`/`glDeleteVertexArrays` in either 1.21.114.1 or
+      1.26.45.1 — so `glLinkProgram`/`glUseProgram` are the only code that can change that state.
+      A program that never went through `glLinkProgram` now gets a VAO generated on first use instead
+      of throwing from `vaoMap.at()`.
 - [ ] **T2.1c (L)** — **Owner: MAN One** — V8 JIT on Apple Silicon: `main.cpp:152-153` passes `--jitless` (comment explains
       why). Replace with `MAP_JIT` + `com.apple.security.cs.allow-jit` entitlement; keep `--jitless`
       on Intel/Rosetta until proven stable. Requires codesign changes in the DMG/packaging flow
@@ -690,7 +753,7 @@ and unblock the rest of the work.
       the toolchain here is Qt6-only (Qt 6.12 installed). Either port the webview submodule to
       Qt6/QtWebEngineWidgets or pin a Qt5 toolchain for UI builds. Until then all local builds use
       `-DBUILD_UI=OFF` (client-only) and the error-window/webview UI paths are untested.
-- [ ] **X.2 (S)** — **Owner: MAN One (needs user decision: codegraph init)** — Fix the `AGENTS.md` "Tooling & Token Rules" section: it mandates querying the
+- [x] **X.2 (S)** — **Owner: MAN One (needs user decision: codegraph init)** — Fix the `AGENTS.md` "Tooling & Token Rules" section: it mandates querying the
       **CodeGraph** MCP tools, but this repo has **no `.codegraph/` index** and the tool declines
       every query. Either soften the rule to "query CodeGraph when a `.codegraph/` index exists,
       otherwise use grep/read", or have the user run `codegraph init` in the repo root (their
@@ -699,6 +762,10 @@ and unblock the rest of the work.
       (`code-review-graph` MCP tools), but the repo still has **no `.codegraph/` index** (verified
       2026-12-05), so the rule is still not executable until the user runs `codegraph init` — or the
       wording is softened to be conditional on an index existing.
+      **Done 2026-12-08:** the wording is now conditional ("when a `.codegraph/` index exists … otherwise
+      fall back to Read/Grep/Glob"), indexing stays explicitly the user's decision, and the ban on
+      touching `build/`, `ext/`, `sdl3/`, `imgui/`, `.codegraph/` is restated. The `codegraph init`
+      option remains open if the user wants the rule live again.
 - [ ] **X.3 (S)** — **Owner: MAN WIN (needs user decision)** — Decide the final disposition of the `mcpelauncher-errorwindow` submodule: its 8
       files are still **staged for deletion** in the submodule worktree and the superproject index
       (`ee3a95d`) differs from the submodule HEAD (`fc35090`). Current state builds fine because
