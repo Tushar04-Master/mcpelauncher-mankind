@@ -85,7 +85,7 @@ if (USE_GAMECONTROLLERDB AND BUILD_CLIENT)
     include(ext/gamepad_mappings.cmake)
 endif()
 
-option(USE_SNMALLOC "Use the snmalloc allocator" OFF)
+option(USE_SNMALLOC "Use the snmalloc allocator" ON)
 option(USE_SDL3_AUDIO "Always use SDL audio" ON)
 
 if (BUILD_CLIENT)
