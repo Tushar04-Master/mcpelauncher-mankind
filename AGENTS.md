@@ -1,11 +1,8 @@
 # AGENTS.md
 
 ## Codebase Navigation & Review Rules
-- Always use `code-review-graph` MCP tools (`query_graph`, `get_impact_radius`, `detect_changes`, `get_review_context`) BEFORE reading whole files or running broad grep searches.
-- Only read full source files after identifying the exact target functions or blast radius from the knowledge graph.
-
-## Tooling & Token Rules
-- Always query **CodeGraph** MCP tools to trace C++ symbols, call chains, and cross-submodule references before grepping or reading full files.
+- When a `.codegraph/` index exists in the repo, use the `code-review-graph` / `codegraph` MCP tools (`query_graph`, `get_impact_radius`, `detect_changes`, `get_review_context`, `explore`) BEFORE reading whole files or running broad grep searches, and only read full source files after identifying the exact target functions or blast radius from the knowledge graph.
+- **This repo currently has no `.codegraph/` index**, so that rule is dormant: fall back to Read/Grep/Glob for code navigation. Indexing is the user's decision (`codegraph init` in the repo root); do not create, edit, or commit anything under `.codegraph/` yourself.
 - Never read or search inside `build/`, `ext/`, `sdl3/`, `imgui/`, or `.codegraph/`.
 
 Fork of `minecraft-linux/mcpelauncher-manifest` ("Project MANKIND"). Default branch: `ng`.
