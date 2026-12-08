@@ -872,3 +872,49 @@ X.2, X.4             — anytime (housekeeping; X.4 needs the user)
   Vulkan, but the Metal path already works on 1.21 and is one hop cheaper.
 - **X.3 (new):** final disposition of the `mcpelauncher-errorwindow` staged deletions (currently
   "leave as-is" per the user's 2026-12-01 decision).
+
+## What to do next — MAN One (macOS/arm64), suggested order
+
+Ordered by what unblocks what, not by task id.
+
+1. **T1.1b first — it is now the gate on T1.1a, and it just turned from "risk" into
+   "measured failure".** The 2026-12-08 run showed the crash is a *pointer freed by the
+   wrong allocator*, so the design spike has a concrete starting point: get a symbolized
+   break on `___BUG_IN_CLIENT_OF_LIBMALLOC_POINTER_BEING_FREED_WAS_NOT_ALLOCATED` in the
+   `USE_SNMALLOC=ON` build and read out which allocation crossed the boundary (it is
+   reached through `libEGL` → `eglQueryString` → ANGLE's
+   `OpenSystemLibraryWithExtensionAndGetError`, so a std::string is the first suspect).
+   Only then decide the ownership rule — my suggestion is **not** to split the heap, but to
+   register snmalloc's entry points in the shim tables so the *game's* C allocations go to
+   snmalloc while the host side keeps libsystem_malloc, and to keep `operator new` on
+   snmalloc only once every host-side dylib is verified to allocate through the same
+   override. Add the debug-only "freed with the wrong allocator" canary before flipping
+   anything. Then re-do T1.1a.
+2. **Open a world on this build (1.21.114.1) and confirm a save/load cycle.** The 45 s
+   control run only reached the menu, so T1.6a's `std::move`/mmap and T2.1b's VAO cache have
+   never actually been exercised by gameplay. Doing this before writing more code means the
+   next batch of changes starts from a known-good state rather than stacking on unverified
+   work. It also needs the user's machine — this shell has no screen-recording permission.
+3. **Re-measure startup honestly before claiming any perf win.** The 2.13 s vs the
+   baseline's 1.14 s is *not* evidence of a regression — different time of day, different
+   run length, no warm/cold control, one sample each. Do it as two builds back to back from
+   the same clean state (`git stash` the diff, build `before`, `after`, then run each with
+   the same `DURATION`/`LABEL`) and record it as `bench/baseline-<date>.md`. Until then
+   T1.6a's "startup improves" acceptance is simply untested.
+4. **Confirm T1.7b at runtime as soon as 1.26 can load.** My verification is static
+   (symbol diff + a driving test for `frexpl`). The cheap runtime check is to run 1.26.45.1
+   and confirm the error message names *only* `pthread_sigmask` — that proves `ldiv` and
+   `frexpl` now resolve. Blocked on MAN Two's T1.7a, so coordinate; note the open question
+   about whether `pthread_sigmask` should be a real wrapper or a stub.
+5. **T1.1c** (IPO + `-mcpu=apple-m1`, LTO gating) is the next genuinely independent perf
+   task and is now safe to do, because it cannot touch the allocator. Measure it against
+   the same back-to-back protocol as (3).
+6. **T1.2b's documentation half** is still outstanding — write `MCPelauncher_FULL_FSYNC`
+   into `bench/README.md` (or the launcher help) so the env var is discoverable.
+7. **Worth flagging to the other two developers, not doing myself:** (a) `libc-shim`'s
+   `WithErrnoUpdate` is now no longer exception-safe by design — if any *future* shim
+   registered through it throws, the exception escapes into Android code. A comment in
+   `errno.h` saying "only register non-throwing C functions here" would prevent that;
+   (b) on Linux the libc namespace is built by `linker::load_library("libc.so", libC)`
+   (no real libc.so), so MAN Two should confirm `frexp`/`ldiv`/`frexpl` resolve there too
+   — macOS resolves them from the prebuilt bionic libc, which is a different path.
