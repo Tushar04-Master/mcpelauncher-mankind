@@ -5,7 +5,9 @@ Derived from `plan.md` in the repo root. All code references verified against th
 The dated 2026-12-03 report below is the historical review for later-phase open issues.**
 
 **Latest update: 2026-12-08 — MAN One's Wave 0 (X.2, T1.1a, T1.2a/b, T1.4a, T1.6a, T1.7b, T2.1b) is
-committed on local branches; see "MAN One — Wave 0 complete" below. Not pushed, not smoke-run.**
+committed on local branches and runtime-verified on macOS/arm64, with one important reversal:
+T1.1a's snmalloc default flip crashes the game and has been reverted — see "MAN One — Wave 0
+complete" below. Not pushed.**
 
 **Work split (2026-12-05):** the remaining work is divided across three developers —
 **MAN One (macOS/arm64)**, **MAN Two (Linux/x64)** and **MAN WIN (Windows x64/arm64)**. Every open
@@ -28,7 +30,7 @@ Inline `Owner:` tags on every open task are authoritative; this section is the f
 | Task | Title | Size | Module / file | Notes |
 | --- | --- | --- | --- | --- |
 | X.2 | Fix the `AGENTS.md` CodeGraph rule | S | `AGENTS.md` | ✅ done 2026-12-08 |
-| T1.1a | Flip `USE_SNMALLOC` default ON | S | superproject `CMakeLists.txt` | ✅ done 2026-12-08 (mac); MAN Two verifies Linux |
+| T1.1a | Flip `USE_SNMALLOC` default ON | S | superproject `CMakeLists.txt` | ⛔ reverted 2026-12-08 — crashes the game; blocked on T1.1b |
 | T1.1c | Release flags: IPO + baseline ISA | M | superproject `CMakeLists.txt` | `-mcpu=apple-m1` / LTO gating; MAN Two supplies the Linux ISA flags |
 | T1.2a | `F_FULLFSYNC` → `fsync` | S | `libc-shim/src/common.cpp` | ✅ done 2026-12-08 |
 | T1.2b | `MCPelauncher_FULL_FSYNC=1` durability gate | S | `libc-shim/src/common.cpp` | ✅ done 2026-12-08 (README docs still owed) |
@@ -103,7 +105,8 @@ Inline `Owner:` tags on every open task are authoritative; this section is the f
 
 ```
 Wave 0  MAN One: X.2, T1.1a, T1.2a/b, T1.4a, T1.6a, T1.7b, T2.1b
-         -> DONE 2026-12-08 (see "MAN One — Wave 0 complete" below); no smoke run yet
+         -> DONE 2026-12-08 except T1.1a, reverted (snmalloc ON crashes the game);
+            see "MAN One — Wave 0 complete" below
         MAN Two: T0.7, T1.3a, T1.5a, T1.5c, T1.7a, T1.6b, T1.6c, T2.2a/b/c
         MAN WIN: T0.8, T3.2b
 Wave 1  T1.7a + T1.7b → MC 1.26 boots → T1.7c → T2.1a       (MAN One)
@@ -398,18 +401,53 @@ MAN Two should spot-check the Linux side of the `libc-shim` changes before they 
 | Task | Submodule commit | What was actually verified |
 | --- | --- | --- |
 | X.2 | superproject `9759a1d` | wording now conditional on an index existing |
-| T1.1a | superproject `b541bc5` + client `52b5de8` | `ON` links and `operator new` reaches `snmalloc::CoreAllocator::small_alloc`; `OFF` builds with zero snmalloc symbols |
-| T1.2a/b | libc-shim `e0a0ed9` | full client build + link, arm64 |
-| T1.4a | libc-shim `a232c66` | full client build + link, arm64 |
+| T1.1a | superproject `b541bc5` → **reverted in `4f96bbd`** + client `52b5de8` | `ON` links and `operator new` reaches `snmalloc::CoreAllocator::small_alloc`; `OFF` builds with zero snmalloc symbols. **But `ON` crashes the game — see below** |
+| T1.2a/b | libc-shim `e0a0ed9` | game launched and ran with them in (control run below) |
+| T1.4a | libc-shim `a232c66` | game launched and ran with them in |
 | T1.7b | libc-shim `c20edc7` | UND-symbol diff on both installed MC versions; `frexpl` checked bit-exact against a quad driven through v0 |
-| T1.6a | client `70bef06` | full client build + link, arm64 |
-| T2.1b | client `68f455f` | full client build + link, arm64 |
+| T1.6a | client `70bef06` | game launched and ran with them in |
+| T2.1b | client `68f455f` | game launched and ran with them in |
 
-Not yet done, deliberately: none of this has been run against the game (no MC launch, no T0
-measurement), because the acceptance criterion "MC launches and a world loads" needs the user's
-machine and screen-recording permission. The `USE_SNMALLOC=ON` build is also the first one to
-route `operator new` through snmalloc, so a smoke run is the next real gate. T1.2b's README/help
-documentation is still outstanding.
+### Runtime verification, 2026-12-08 (macOS arm64)
+
+Control run — everything above **except** the snmalloc default, i.e. `USE_SNMALLOC=OFF`,
+MC 1.21.114.1, GLFW windowing, 45 s, same `GAME_DIR`/`DATA_DIR`/`CACHE_DIR` as the T0 baseline
+(`bench/results/20261208-193716-verify-control-snmalloc-off/`):
+
+```
+startup_proxy_s  2.13
+cpu_avg_percent  202.6
+renderer         ANGLE (Apple, Apple M2, OpenGL 4.1 Metal - 91.7)
+log_lines        4047
+```
+
+So the `libc-shim` and `mcpelauncher-client` changes do load the game. Only the menu was reached
+(no world was opened — that needs a world selected), so "a world loads" is still unverified.
+
+### T1.1a is reverted, not done
+
+The same run with `USE_SNMALLOC=ON` aborts about 2 s after launch, inside `libEGL` during window
+creation:
+
+```
+# 5  libsystem_malloc.dylib  malloc_report
+# 6  libsystem_malloc.dylib  ___BUG_IN_CLIENT_OF_LIBMALLOC_POINTER_BEING_FREED_WAS_NOT_ALLOCATED
+# 11 mcpelauncher-client     _glfwInitEGL
+# 17 mcpelauncher-client     main
+```
+
+That is a cross-allocator free: the launcher's `operator new` lands in snmalloc while the host
+side (ANGLE and the rest) still frees through `libsystem_malloc`. It is exactly the risk T1.1b
+calls out, which is why **T1.1b is now the prerequisite for T1.1a** and the default is back to
+OFF. The client-side CMake fix that `USE_SNMALLOC=ON` needed is kept.
+
+Also worth recording: the `cannot locate symbol "glBindRenderbuffer"` line that appears in every
+run, including both of these, is **pre-existing noise** — it is in the known-good
+`bench/baseline-2026-12-04` logs too, and those boots render fine right past it.
+
+Startup proxy is **not** comparable between this run (2.13 s) and the baseline (1.14 s): different
+time of day, different run length, no warm/cold control. A real before/after needs both binaries
+built back to back — see "What to do next".
 
 > Superseded by the **Status report — 2026-12-03** above. Kept for history.
 
@@ -445,18 +483,23 @@ documentation is still outstanding.
 
 **Modules:** superproject (`CMakeLists.txt`), `libc-shim` (+ later `mcpelauncher-client`)
 
-- [x] **T1.1a (S)** — **Owner: MAN One** — Flip `option(USE_SNMALLOC ...)` default to `ON` in root `CMakeLists.txt`
-      **Done 2026-12-08 (macOS arm64):** verifying it surfaced that `USE_SNMALLOC=ON` could not
-      configure at all — `mcpelauncher-client` mixed the plain and keyword forms of
-      `target_link_libraries` (CMP0023), and snmalloc 0.6.1's `Config::Backend::template
-      get_metaentry(...)` trips clang's `-Wmissing-template-arg-list-after-template-kw`. Both fixed in
-      the client submodule (the keyword is redundant, so only that one warning is silenced, only for
-      `override/new.cc`). Confirmed both configs: `ON` links and `operator new` lands in
-      `snmalloc::CoreAllocator::small_alloc`; `-DUSE_SNMALLOC=OFF` builds with zero snmalloc symbols.
-      `ext/snmalloc.cmake` is header-only (`SNMALLOC_HEADER_ONLY_LIBRARY`), so there is no separate
-      static library. **Linux side still unverified (MAN Two).**
+- [!] **T1.1a (S)** — **Owner: MAN One** — Flip `option(USE_SNMALLOC ...)` default to `ON` in root `CMakeLists.txt`
       (line 85) and confirm a clean build both with and without (`-DUSE_SNMALLOC=OFF` must still work —
       it is the fallback path). Verify `ext/snmalloc.cmake` is picked up and the static lib links.
+      **Blocked 2026-12-08 — blocked on T1.1b, not on the build.** The build half is genuinely done:
+      `USE_SNMALLOC=ON` could not configure at all until two client-side fixes (submodule commit
+      `52b5de8`, kept) — `mcpelauncher-client` mixed the plain and keyword forms of
+      `target_link_libraries` (CMP0023), and snmalloc 0.6.1's `Config::Backend::template
+      get_metaentry(...)` trips clang's `-Wmissing-template-arg-list-after-template-kw` (the keyword is
+      redundant, so only that one warning is silenced, and only for `override/new.cc`). With those,
+      `ON` links and `operator new` really lands in `snmalloc::CoreAllocator::small_alloc`, and `OFF`
+      builds with zero snmalloc symbols. `ext/snmalloc.cmake` is header-only
+      (`SNMALLOC_HEADER_ONLY_LIBRARY`), so there is no separate static library to link.
+      **The run half fails:** with `ON`, MC 1.21.114.1 aborts ~2 s in inside `libEGL` with
+      `___BUG_IN_CLIENT_OF_LIBMALLOC_POINTER_BEING_FREED_WAS_NOT_ALLOCATED` — a pointer is freed by
+      whichever of snmalloc/libsystem_malloc did not allocate it. That is exactly the cross-allocator
+      risk T1.1b has to settle first, so the default is back to `OFF` (revert in `4f96bbd`). Re-do
+      T1.1a once T1.1b lands. **Do not re-flip the default before T1.1b's ownership rules exist.**
 - [ ] **T1.1b (L)** — **Owner: MAN One** — Route game C allocations to snmalloc: in `libc-shim/src/common.cpp`
       `add_malloc_shimmed_symbols` (line 632, registered at 1162), map `malloc`, `calloc`, `realloc`,
       `free`, `memalign`, `posix_memalign` (and check what `malloc_usable_size`/`mallinfo` do) to
