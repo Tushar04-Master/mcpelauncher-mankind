@@ -85,7 +85,14 @@ if (USE_GAMECONTROLLERDB AND BUILD_CLIENT)
     include(ext/gamepad_mappings.cmake)
 endif()
 
-option(USE_SNMALLOC "Use the snmalloc allocator" ON)
+# OFF deliberately, not ON: turning snmalloc on for the launcher's own allocations
+# makes MC 1.21.114.1 abort inside libEGL during window creation with
+# ___BUG_IN_CLIENT_OF_LIBMALLOC_POINTER_BEING_FREED_WAS_NOT_ALLOCATED, because a
+# pointer crosses the host-malloc/snmalloc boundary and is freed by the wrong
+# allocator. That is exactly the cross-allocator risk T1.1b has to resolve first.
+# Keep the default OFF until then; -DUSE_SNMALLOC=ON still builds and is usable
+# for investigating, but it does not run the game.
+option(USE_SNMALLOC "Use the snmalloc allocator" OFF)
 option(USE_SDL3_AUDIO "Always use SDL audio" ON)
 
 if (BUILD_CLIENT)
