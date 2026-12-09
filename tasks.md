@@ -147,6 +147,68 @@ Wave 3  T3.3b (MAN One), T3.3c + T3.3d (MAN Two), T2.4c + T2.4d (MAN WIN)
 
 ---
 
+## MAN Two — live progress tracker (Linux x64)
+
+**Owner:** MAN Two · **Branch:** `man-two/wave0` (based on `ng` @ `dca4ef0`) · **Last update:** 2026-12-09
+
+> This table is updated in the same commit as the work it describes.
+> `[ ]` todo · `[~]` in progress · `[x]` done (builds clean + verified) · `[!]` blocked.
+
+| Task | Title | Size | Status | Submodule commit | Superproject bump | Verification / notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| T0.7 | Record the **Linux baseline** | M | [~] | — | — | Build + shim microbench baseline in progress; in-game metrics blocked (no Bedrock assets / no display on this box) |
+| T1.3a | Zero-allocation `iorewrite` fast path | M | [ ] | `libc-shim` | — | |
+| T1.5a | In-place `pthread_mutex_t` (Linux, 40-byte struct) | M | [ ] | `libc-shim` | — | |
+| T1.5c | `pthread_once` futex wait (drop the `yield()` spin) | S | [ ] | `libc-shim` | — | |
+| T1.7a | `pthread_sigmask` shim | S | [ ] | `libc-shim` | — | |
+| T1.6b | `FakeLooper::pollAll` → one `poll()` call | M | [ ] | `mcpelauncher-client` | — | |
+| T1.6c | SDL3 audio spin → adaptive sleep | M | [ ] | `mcpelauncher-client` | — | |
+| T2.2a | `eglSwapInterval` → `setSwapInterval` | S | [ ] | `mcpelauncher-client` | — | |
+| T2.2b | `SwappyGL_getRefreshPeriodNanos` from SDL3 | S | [ ] | `mcpelauncher-client` | — | |
+| T2.2c | `eglSwapBuffers` lock-free zero-mod path | S | [ ] | `mcpelauncher-client` | — | |
+| T2.3a (Linux half) | Validate `GAMEWINDOW_SYSTEM=SDL3` on Linux | L | [ ] | `game-window`, client | — | queued after Wave 0 |
+
+### MAN Two environment notes (2026-12-09)
+
+This machine has **no root, no compiler and no system dev headers**, so the Linux build is
+bootstrapped entirely in user space. Nothing below is committed to the repo — it is a machine
+bootstrap, not a project change.
+
+| Piece | Where | How |
+| --- | --- | --- |
+| Compiler | `/run/media/anuvab/EXTRA/.toolchain/bin/{cc,c++}` | Zig 0.17.1 (`zig cc` / `zig c++` → clang 22), bundles glibc headers + libc++ |
+| CMake / Ninja | `.toolchain/cmake-4.5.1-linux-x86_64`, `.toolchain/bin/ninja` | official release binaries |
+| Dev headers + shared libs | `.toolchain/sysroot/usr` | Arch Linux binary packages (`pkg.tar.zst`) unpacked with python `compression.zstd` |
+| zlib / OpenSSL / curl | `.toolchain/prefix` | built from source |
+
+Verification command used for every task:
+
+```sh
+. /run/media/anuvab/EXTRA/.toolchain/env.sh
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_UI=OFF
+cmake --build build -j 8
+```
+
+Two repo-level facts that affect every developer:
+
+1. **`.gitmodules` uses relative URLs** (`../logger.git`), so a superproject clone resolves them to
+   `https://github.com/Tushar04-Master/<name>.git`. Those forks are **not public** (HTTP 404) and the
+   `gh` credential helper they rely on is not installed here. Workaround used locally (nothing
+   committed): `git config --global url."https://github.com/minecraft-linux/".insteadOf "https://github.com/Tushar04-Master/"`
+2. **`origin/man-one/wave0` cannot be composed from this machine**: its submodule pointers
+   (`libc-shim@c20edc7`, `mcpelauncher-client@68f455f`) do not exist in the public upstream repos, so
+   MAN Two's branch is based on `ng` (`dca4ef0`) instead and does **not** contain MAN One's code.
+
+### Blocked / not verifiable on this box
+
+- **T0.7 in-game runtime numbers**: there are no Bedrock game assets here (only the Java
+  `~/.minecraft`) and no X11/Wayland display, so `bench/measure.sh` cannot drive a real session.
+  The Linux baseline therefore records the build/toolchain baseline plus shim microbenchmarks and
+  marks the in-game metrics `n/a` **with the reason**, exactly like the macOS baseline does for
+  `dtruss`. No numbers are fabricated.
+
+---
+
 ## Status report — 2026-12-03
 
 Audit of everything done so far: what is **done**, what is **solved**, what **remains**, and the
