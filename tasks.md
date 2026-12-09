@@ -149,7 +149,7 @@ Wave 3  T3.3b (MAN One), T3.3c + T3.3d (MAN Two), T2.4c + T2.4d (MAN WIN)
 
 ## MAN Two — live progress tracker (Linux x64)
 
-**Owner:** MAN Two · **Branch:** `man-two/wave0` (based on `ng` @ `dca4ef0`) · **Last update:** 2026-12-09
+**Owner:** MAN Two · **Branch:** `man-two/wave0` (based on `ng` @ `dca4ef0`) · **Last update:** 2026-12-09 · **Wave 0:** 2/11 done
 
 > This table is updated in the same commit as the work it describes.
 > `[ ]` todo · `[~]` in progress · `[x]` done (builds clean + verified) · `[!]` blocked.
@@ -159,8 +159,8 @@ Wave 3  T3.3b (MAN One), T3.3c + T3.3d (MAN Two), T2.4c + T2.4d (MAN WIN)
 | T0.7 | Record the **Linux baseline** | M | [~] | — | — | Build + shim microbench baseline in progress; in-game metrics blocked (no Bedrock assets / no display on this box) |
 | T1.3a | Zero-allocation `iorewrite` fast path | M | [ ] | `libc-shim` | — | |
 | T1.5a | In-place `pthread_mutex_t` (Linux, 40-byte struct) | M | [ ] | `libc-shim` | — | |
-| T1.5c | `pthread_once` futex wait (drop the `yield()` spin) | S | [ ] | `libc-shim` | — | |
-| T1.7a | `pthread_sigmask` shim | S | [ ] | `libc-shim` | — | |
+| T1.5c | `pthread_once` futex wait (drop the `yield()` spin) | S | [x] | `libc-shim` @ `f60c4eb` | `pending` | `bench/tests/run-pthread-once-test.sh`: initializer runs once with 8 concurrent callers, no lost wakeup, CPU time in the wait phase ~1% of wall clock (was a full core per waiter) |
+| T1.7a | `pthread_sigmask` shim | S | [x] | `libc-shim` @ `ee1f28a` | `2d157ef` | `bench/tests/run-sigmask-test.sh`: 33 checks (bionic sigset layout, set/restore of the mask, argument validation, fault-signal filter). MC 1.26.45.1 could not even load before this |
 | T1.6b | `FakeLooper::pollAll` → one `poll()` call | M | [ ] | `mcpelauncher-client` | — | |
 | T1.6c | SDL3 audio spin → adaptive sleep | M | [ ] | `mcpelauncher-client` | — | |
 | T2.2a | `eglSwapInterval` → `setSwapInterval` | S | [ ] | `mcpelauncher-client` | — | |
