@@ -149,7 +149,7 @@ Wave 3  T3.3b (MAN One), T3.3c + T3.3d (MAN Two), T2.4c + T2.4d (MAN WIN)
 
 ## MAN Two — live progress tracker (Linux x64)
 
-**Owner:** MAN Two · **Branch:** `man-two/wave0` (based on `ng` @ `dca4ef0`) · **Last update:** 2026-12-09 · **Wave 0:** 3/11 done
+**Owner:** MAN Two · **Branch:** `man-two/wave0` (based on `ng` @ `dca4ef0`) · **Last update:** 2026-12-09 · **Wave 0:** 4/11 done
 
 > This table is updated in the same commit as the work it describes.
 > `[ ]` todo · `[~]` in progress · `[x]` done (builds clean + verified) · `[!]` blocked.
@@ -157,8 +157,8 @@ Wave 3  T3.3b (MAN One), T3.3c + T3.3d (MAN Two), T2.4c + T2.4d (MAN WIN)
 | Task | Title | Size | Status | Submodule commit | Superproject bump | Verification / notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | T0.7 | Record the **Linux baseline** | M | [~] | — | — | Build + shim microbench baseline in progress; in-game metrics blocked (no Bedrock assets / no display on this box) |
-| T1.3a | Zero-allocation `iorewrite` fast path | M | [ ] | `libc-shim` | — | |
-| T1.5a | In-place `pthread_mutex_t` (Linux, 40-byte struct) | M | [x] | `libc-shim` @ `5705a5e` | `pending` | `bench/tests/run-pthread-mutex-test.sh`: 59 checks — static (`PTHREAD_MUTEX_INITIALIZER`, recursive, errorcheck) and dynamic mutexes keep their semantics, the host lock word really lives in the bionic struct, concurrent first use converts exactly once, misaligned mutexes keep the heap payload, `pthread_cond_wait` works with an in-place mutex. Microbench: uncontended and realistic critical sections are on par with the heap payload, a hot mutex with an empty critical section is ~30 % slower (the kind check shares the cache line with the host's futex word) — win is the missing `malloc`/`free` per mutex |
+| T1.3a | Zero-allocation `iorewrite` fast path | M | [x] | `libc-shim` @ `94a9b33` | `pending` | `bench/tests/run-iorewrite-test.sh`: 14 checks — the rewrite rules behave exactly as before (prefix rule, relative `.` rule, "already rewritten" guard, empty prefix, null/empty path) and the fast path does not allocate at all: 1000 calls went from 1000 allocations to 0, the same through the `access` symbol of the shim |
+| T1.5a | In-place `pthread_mutex_t` (Linux, 40-byte struct) | M | [x] | `libc-shim` @ `5705a5e` | `f16837f` | `bench/tests/run-pthread-mutex-test.sh`: 59 checks — static (`PTHREAD_MUTEX_INITIALIZER`, recursive, errorcheck) and dynamic mutexes keep their semantics, the host lock word really lives in the bionic struct, concurrent first use converts exactly once, misaligned mutexes keep the heap payload, `pthread_cond_wait` works with an in-place mutex. Microbench: uncontended and realistic critical sections are on par with the heap payload, a hot mutex with an empty critical section is ~30 % slower (the kind check shares the cache line with the host's futex word) — win is the missing `malloc`/`free` per mutex |
 | T1.5c | `pthread_once` futex wait (drop the `yield()` spin) | S | [x] | `libc-shim` @ `f60c4eb` | `5fde30c` | `bench/tests/run-pthread-once-test.sh`: initializer runs once with 8 concurrent callers, no lost wakeup, CPU time in the wait phase ~1% of wall clock (was a full core per waiter) |
 | T1.7a | `pthread_sigmask` shim | S | [x] | `libc-shim` @ `ee1f28a` | `2d157ef` | `bench/tests/run-sigmask-test.sh`: 33 checks (bionic sigset layout, set/restore of the mask, argument validation, fault-signal filter). MC 1.26.45.1 could not even load before this |
 | T1.6b | `FakeLooper::pollAll` → one `poll()` call | M | [ ] | `mcpelauncher-client` | — | |
