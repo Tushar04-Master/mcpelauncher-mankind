@@ -154,6 +154,91 @@ Wave 3  T3.3b (MAN One), T3.3c + T3.3d (MAN Two), T2.4c + T2.4d (MAN WIN)
 
 ---
 
+## MAN Two — live progress tracker (Linux x64)
+
+**Owner:** MAN Two · **Branch:** `man-two/wave0` (based on `ng` @ `dca4ef0`) · **Last update:** 2026-12-10 · **Wave 0:** 6/11 done
+
+**Pushed 2026-12-10** — all MAN Two work is on GitHub under `Anuvab765` (this box has no `gh`
+binary and no stored credentials, the pushes were done with a one-off PAT):
+
+| Repo (all `Anuvab765`) | Branches | Commits |
+| --- | --- | --- |
+| `mcpelauncher-mankind` (superproject) | `man-two/wave0` | `968c3c5` → `c4221ce` (7 commits) |
+| `libc-shim` | `man-two/t1.7a-pthread-sigmask` (T1.7a + T1.5c), `man-two/t1.5a-inplace-mutex`, `man-two/t1.3a-zero-alloc-rewrite` | `ee1f28a`, `f60c4eb`, `5705a5e`, `94a9b33` |
+| `mcpelauncher-client` | `man-two/t1.6b-looper-poll`, `man-two/t1.6c-audio-adaptive-sleep` | `1a0834a`, `ca4c903` |
+
+Note for MAN One / the repo owner: `Anuvab765/mcpelauncher-mankind` is a fork of
+`Tushar04-Master/mcpelauncher-mankind` (which is the fork used by `.gitmodules`), and the two
+submodule forks (`Anuvab765/libc-shim`, `Anuvab765/mcpelauncher-client`) were created from
+upstream `minecraft-linux/*` because the token has **push, not admin** rights on
+`Tushar04-Master/*` (forking into that account is refused). The `url."…".insteadOf
+https://github.com/Tushar04-Master/` rewrites that were in this box's global and superproject
+config have been **removed** (they silently pointed every push at upstream). The `.gitmodules`
+entries still say `Tushar04-Master/…`, so a fresh clone needs the owner to fork
+`libc-shim` and `mcpelauncher-client` into that account, or the URLs to be updated to
+`Anuvab765/…`.
+
+**Still open:** the `man-two/wave0` copy on `Tushar04-Master/mcpelauncher-mankind` from the
+first push attempt — delete it if you want a single copy.
+
+> This table is updated in the same commit as the work it describes.
+> `[ ]` todo · `[~]` in progress · `[x]` done (builds clean + verified) · `[!]` blocked.
+
+| Task | Title | Size | Status | Submodule commit | Superproject bump | Verification / notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| T0.7 | Record the **Linux baseline** | M | [~] | — | — | Build + shim microbench baseline in progress; in-game metrics blocked (no Bedrock assets / no display on this box) |
+| T1.3a | Zero-allocation `iorewrite` fast path | M | [x] | `libc-shim` @ `94a9b33` | `b811de3` | `bench/tests/run-iorewrite-test.sh`: 14 checks — the rewrite rules behave exactly as before (prefix rule, relative `.` rule, "already rewritten" guard, empty prefix, null/empty path) and the fast path does not allocate at all: 1000 calls went from 1000 allocations to 0, the same through the `access` symbol of the shim |
+| T1.5a | In-place `pthread_mutex_t` (Linux, 40-byte struct) | M | [x] | `libc-shim` @ `5705a5e` | `f16837f` | `bench/tests/run-pthread-mutex-test.sh`: 59 checks — static (`PTHREAD_MUTEX_INITIALIZER`, recursive, errorcheck) and dynamic mutexes keep their semantics, the host lock word really lives in the bionic struct, concurrent first use converts exactly once, misaligned mutexes keep the heap payload, `pthread_cond_wait` works with an in-place mutex. Microbench: uncontended and realistic critical sections are on par with the heap payload, a hot mutex with an empty critical section is ~30 % slower (the kind check shares the cache line with the host's futex word) — win is the missing `malloc`/`free` per mutex |
+| T1.5c | `pthread_once` futex wait (drop the `yield()` spin) | S | [x] | `libc-shim` @ `f60c4eb` | `5fde30c` | `bench/tests/run-pthread-once-test.sh`: initializer runs once with 8 concurrent callers, no lost wakeup, CPU time in the wait phase ~1% of wall clock (was a full core per waiter) |
+| T1.7a | `pthread_sigmask` shim | S | [x] | `libc-shim` @ `ee1f28a` | `2d157ef` | `bench/tests/run-sigmask-test.sh`: 32 checks (bionic sigset layout, set/restore of the mask, argument validation, fault-signal filter). MC 1.26.45.1 could not even load before this |
+| T1.6b | `FakeLooper::pollAll` → one `poll()` call | M | [x] | `mcpelauncher-client` @ `1a0834a` | `9b44834` | `bench/tests/run-looper-poll-test.sh`: 16 checks — the dispatching did not change (timeout when nothing is ready, callback descriptors report `ALOOPER_POLL_CALLBACK`, a descriptor without a callback returns its ident and fills outFd/outEvents/outData, the registration order is kept, a descriptor without a callback ends the dispatch, the call never blocks). A differential check against the old per-fd implementation over 64 ready/idle and callback/no-callback combinations found no difference. One `poll()` syscall per loop iteration instead of one per descriptor, the pollfd array is reused |
+| T1.6c | SDL3 audio spin → adaptive sleep | M | [x] | `mcpelauncher-client` @ `ca4c903` | `c4221ce` | `bench/tests/run-sdl3audio-wait-test.sh`: 15 checks — the drain time is computed correctly from the sample rate, a queue below the limit returns immediately, the wait lasts about as long as the real drain and reads the queue only a few times (21 instead of a hot loop), a device that drains slower than the nominal rate is handled without a hot loop, a stuck device backs off. Measured with a queue that drains like a 48 kHz stereo device (100 ms of audio above the limit): the wall time is unchanged (100 ms), the CPU time of the wait drops from 93 ms to 0.3 ms — **300× less CPU** while the audio queue is too big |
+| T2.2a | `eglSwapInterval` → `setSwapInterval` | S | [ ] | `mcpelauncher-client` | — | |
+| T2.2b | `SwappyGL_getRefreshPeriodNanos` from SDL3 | S | [ ] | `mcpelauncher-client` | — | |
+| T2.2c | `eglSwapBuffers` lock-free zero-mod path | S | [ ] | `mcpelauncher-client` | — | |
+| T2.3a (Linux half) | Validate `GAMEWINDOW_SYSTEM=SDL3` on Linux | L | [ ] | `game-window`, client | — | queued after Wave 0 |
+
+### MAN Two environment notes (2026-12-09)
+
+This machine has **no root, no compiler and no system dev headers**, so the Linux build is
+bootstrapped entirely in user space. Nothing below is committed to the repo — it is a machine
+bootstrap, not a project change.
+
+| Piece | Where | How |
+| --- | --- | --- |
+| Compiler | `/run/media/anuvab/EXTRA/.toolchain/bin/{cc,c++}` | Zig 0.17.1 (`zig cc` / `zig c++` → clang 22), bundles glibc headers + libc++ |
+| CMake / Ninja | `.toolchain/cmake-4.5.1-linux-x86_64`, `.toolchain/bin/ninja` | official release binaries |
+| Dev headers + shared libs | `.toolchain/sysroot/usr` | Arch Linux binary packages (`pkg.tar.zst`) unpacked with python `compression.zstd` |
+| zlib / OpenSSL / curl | `.toolchain/prefix` | built from source |
+
+Verification command used for every task:
+
+```sh
+. /run/media/anuvab/EXTRA/.toolchain/env.sh
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_UI=OFF
+cmake --build build -j 8
+```
+
+Two repo-level facts that affect every developer:
+
+1. **`.gitmodules` uses relative URLs** (`../logger.git`), so a superproject clone resolves them to
+   `https://github.com/Tushar04-Master/<name>.git`. Those forks are **not public** (HTTP 404) and the
+   `gh` credential helper they rely on is not installed here. Workaround used locally (nothing
+   committed): `git config --global url."https://github.com/minecraft-linux/".insteadOf "https://github.com/Tushar04-Master/"`
+2. **`origin/man-one/wave0` cannot be composed from this machine**: its submodule pointers
+   (`libc-shim@c20edc7`, `mcpelauncher-client@68f455f`) do not exist in the public upstream repos, so
+   MAN Two's branch is based on `ng` (`dca4ef0`) instead and does **not** contain MAN One's code.
+
+### Blocked / not verifiable on this box
+
+- **T0.7 in-game runtime numbers**: there are no Bedrock game assets here (only the Java
+  `~/.minecraft`) and no X11/Wayland display, so `bench/measure.sh` cannot drive a real session.
+  The Linux baseline therefore records the build/toolchain baseline plus shim microbenchmarks and
+  marks the in-game metrics `n/a` **with the reason**, exactly like the macOS baseline does for
+  `dtruss`. No numbers are fabricated.
+
+---
+
 ## Status report — 2026-12-03
 
 Audit of everything done so far: what is **done**, what is **solved**, what **remains**, and the
