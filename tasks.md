@@ -617,15 +617,18 @@ window backend** (3612 log lines, 0 SIGSEGV, gamepad mappings load, ANGLE unchan
 pass (keyboard/mouse/gamepad, DPI/resize, text input) still needs the user's machine; the Linux half
 is MAN Two's.
 
-### Push status (as of 2026-12-10)
+### Push status (2026-12-10, all pushed)
 
-- The superproject work is committed on `man-one/wave0` (`bc4dc03`..`be1be7c`) and **not pushed yet** at
-  the time of writing — see the session summary for the final push state.
-- As before, the submodules' `origin` remotes point at the upstream `minecraft-linux/*` repos, so the
-  submodule branches cannot be pushed to them. Until `Tushar04-Master/libc-shim` and
-  `Tushar04-Master/mcpelauncher-client` forks exist (which `.gitmodules`' relative URLs already
-  expect), a fresh clone of this superproject can only compose with `Anuvab765/*` or by fetching the
-  SHAs directly.
+- **Superproject:** `man-one/wave0` is pushed to `Tushar04-Master/mcpelauncher-mankind`
+  (`445387f..dbbe478`).
+- **Submodules:** `Tushar04-Master/{libc-shim,mcpelauncher-client,game-window}` forks were created
+  from the upstream repos (they did not exist, which is why `.gitmodules`' relative URLs
+  (`../libc-shim` ...) could not resolve) and each `man-one/wave0` branch is pushed there. A fresh
+  clone of the superproject now composes: the relative URLs land on these forks, which carry
+  `man-one/wave0`. The submodules keep their upstream `origin` and gain a `fork` remote.
+- **Pushed SHAs:** `libc-shim@4379774`, `mcpelauncher-client@fae6388`, `game-window@d7ceb46`,
+  matching the pointers recorded in `dbbe478`.
+- MAN Two can now `git fetch` these branches from the forks (or `Anuvab765/*` for their own).
 
 **Done so far:**
 - Toolchain on this macOS machine (Homebrew): cmake 4.5.1, ninja 1.13.2, Qt 6.12 (full).
