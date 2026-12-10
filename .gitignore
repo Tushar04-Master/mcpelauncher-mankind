@@ -5,3 +5,4 @@ cmake-build-release
 cmake-build-release-clang
 .idea
 bench/results/
+cmake-build-sdl3/
