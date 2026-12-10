@@ -4,10 +4,13 @@ Derived from `plan.md` in the repo root. All code references verified against th
 (Dec 2026). **Last status review: 2026-12-05 — T0 is complete; see `bench/baseline-2026-12-04.md`.
 The dated 2026-12-03 report below is the historical review for later-phase open issues.**
 
-**Latest update: 2026-12-08 — MAN One's Wave 0 (X.2, T1.1a, T1.2a/b, T1.4a, T1.6a, T1.7b, T2.1b) is
-committed on local branches and runtime-verified on macOS/arm64, with one important reversal:
-T1.1a's snmalloc default flip crashes the game and has been reverted — see "MAN One — Wave 0
-complete" below. Not pushed.**
+**Latest update: 2026-12-10 — MAN Two's Wave 0 (T1.3a, T1.5a, T1.5c, T1.7a, T1.6b, T1.6c) is
+merged into `man-one/wave0` (`bc4dc03`) and MAN One continued past T1.7a: T1.7c, T2.1a, T2.1c
+and the macOS half of T2.3a are committed. The macOS spot-check required by rule 2 found two
+real bugs in T1.7a (a build break and a runtime stack smash) — both fixed, and both would have
+hit Linux too. MC 1.26.45.1 now gets past every symbol gap, loads, and creates the
+Vulkan/MoltenVK swapchain, but still does not reach the menu: see the new **T1.7d**.
+Not pushed for the submodules (see "Push status" in the Wave 1 section).**
 
 **Work split (2026-12-05):** the remaining work is divided across three developers —
 **MAN One (macOS/arm64)**, **MAN Two (Linux/x64)** and **MAN WIN (Windows x64/arm64)**. Every open
@@ -39,11 +42,11 @@ Inline `Owner:` tags on every open task are authoritative; this section is the f
 | T1.6a | Asset manager move + mmap assets | S | `mcpelauncher-client/src/fake_assetmanager.cpp` | ✅ done 2026-12-08, mmap follow-up included |
 | T2.1b | Flat `vaoMap` + `lastBoundVAO` | S | `mcpelauncher-client/src/gl_core_patch.cpp` | ✅ done 2026-12-08 |
 | T1.1b | Route game C allocations to snmalloc | L | `libc-shim/src/common.cpp` | Cross-allocator design spike first; MAN Two contributes the Linux inventory |
-| T1.5b | macOS mutex slab pool (64-byte slots) | M | `libc-shim/src/pthreads.cpp` | **After** MAN Two's pthreads commits |
-| T1.7c | Make the MC ≥ 1.26.10 ANGLE/Vulkan path reachable | M | `mcpelauncher-client/src/main.cpp` | mvk-angle/MoltenVK; mac decision |
-| T2.1a | ANGLE `metal` instead of `vulkan` | M | `mcpelauncher-client/src/main.cpp` | After T1.7c (per the 2026-12-03 correction) |
-| T2.1c | V8 JIT on Apple Silicon (`MAP_JIT`) | L | client + codesign/packaging | Intel/Rosetta stays `--jitless`; needs `macos-builder` access |
-| T2.3a (mac half) | Validate `GAMEWINDOW_SYSTEM=SDL3` on macOS | L | `game-window`, client | Windowing, input, gamepad, audio, DPI/resize, text input |
+| T1.5b | macOS mutex slab pool (64-byte slots) | M | `libc-shim/src/pthreads.cpp` | Now unblocked: MAN Two's pthreads commits are merged |
+| T1.7c | Make the MC ≥ 1.26.10 ANGLE/Vulkan path reachable | M | `mcpelauncher-client/src/main.cpp` | ✅ done 2026-12-10 — path reachable and verified; full 1.26 boot now waits on T1.7d |
+| T2.1a | ANGLE `metal` instead of `vulkan` | M | `mcpelauncher-client/src/main.cpp` | ✅ done 2026-12-10 — backend now follows the ANGLE build that is loaded |
+| T2.1c | V8 JIT on Apple Silicon (`MAP_JIT`) | L | client + codesign/packaging | ✅ code half done 2026-12-10 (probe + entitlements); benchmark/DMG packaging still owed |
+| T2.3a (mac half) | Validate `GAMEWINDOW_SYSTEM=SDL3` on macOS | L | `game-window`, client | ✅ macOS half done 2026-12-10 (see Wave 1 notes); interactive input still needs the user |
 | T2.3b | Flip the default to SDL3, deprecate EGLUT/GLFW | M | `game-window/BuildSettings.cmake`, root `CMakeLists.txt` | **Only after** MAN Two's Linux SDL3 pass |
 | T3.1a (client part) | C++20 fallout — client + libc-shim | L | `mcpelauncher-client`, `libc-shim` | Root standard bump owned by MAN Two |
 | T3.1b (client part) | `string_view`/`span`/flat maps in the client | L | `jni_support.cpp` (+ others) | |
@@ -55,12 +58,12 @@ Inline `Owner:` tags on every open task are authoritative; this section is the f
 | Task | Title | Size | Module / file | Notes |
 | --- | --- | --- | --- | --- |
 | T0.7 (new) | Record the **Linux baseline** | M | `bench/baseline-linux-<date>.md` | `strace -c` numbers; no Linux baseline exists yet |
-| T1.3a | Zero-allocation `iorewrite` fast path | M | `libc-shim/src/iorewrite.h` | Stack/`string_view` fast path, no dangling views |
-| T1.5a | In-place `pthread_mutex_t` (40-byte Linux struct) | M | `libc-shim/src/pthreads.h/.cpp` | `static_assert` size; cond/rwlock interplay |
-| T1.5c | `pthread_once` without the `yield()` spin | S | `libc-shim/src/pthreads.cpp` | futex path (the macOS `ulock_wait` variant is MAN One's) |
-| T1.7a | `pthread_sigmask` shim | S | `libc-shim/src/pthreads.cpp` | Host wrapper + sigset conversion; no signal-disposition changes (issue #9) |
-| T1.6b | `FakeLooper::pollAll` → one `poll()` | M | `mcpelauncher-client/src/fake_looper.cpp` | Timeout-0 semantics preserved |
-| T1.6c | SDL3 audio spin → adaptive sleep | M | `mcpelauncher-client/src/jni/sdl3audio.cpp` | Matches the `fake_audio.cpp` pattern |
+| T1.3a | Zero-allocation `iorewrite` fast path | M | `libc-shim/src/iorewrite.h` | ✅ done 2026-12-09, merged into `man-one/wave0` 2026-12-10 |
+| T1.5a | In-place `pthread_mutex_t` (40-byte Linux struct) | M | `libc-shim/src/pthreads.h/.cpp` | ✅ done 2026-12-09 (Linux-only path, correctly gated off on macOS) |
+| T1.5c | `pthread_once` without the `yield()` spin | S | `libc-shim/src/pthreads.cpp` | ✅ done 2026-12-09 |
+| T1.7a | `pthread_sigmask` shim | S | `libc-shim/src/pthreads.cpp` | ✅ done 2026-12-09; macOS build + game runtime fixed by MAN One 2026-12-10 |
+| T1.6b | `FakeLooper::pollAll` → one `poll()` | M | `mcpelauncher-client/src/fake_looper.cpp` | ✅ done 2026-12-09 |
+| T1.6c | SDL3 audio spin → adaptive sleep | M | `mcpelauncher-client/src/jni/sdl3audio.cpp` | ✅ done 2026-12-09 |
 | T2.2a | `eglSwapInterval` → `setSwapInterval` | S | `mcpelauncher-client/src/fake_egl.cpp` | Reconcile with the `imgui_ui.cpp` vsync source of truth |
 | T2.2b | `SwappyGL_getRefreshPeriodNanos` from SDL3 | S | `mcpelauncher-client/src/fake_swappygl.cpp` | Fall back to 60 Hz |
 | T2.2c | `eglSwapBuffers` lock-free zero-mod path | S | `mcpelauncher-client/src/fake_egl.cpp` | Atomic "callbacks registered" flag |
@@ -108,10 +111,14 @@ Wave 0  MAN One: X.2, T1.1a, T1.2a/b, T1.4a, T1.6a, T1.7b, T2.1b
          -> DONE 2026-12-08 except T1.1a, reverted (snmalloc ON crashes the game);
             see "MAN One — Wave 0 complete" below
         MAN Two: T0.7, T1.3a, T1.5a, T1.5c, T1.7a, T1.6b, T1.6c, T2.2a/b/c
+         -> T1.3a, T1.5a, T1.5c, T1.7a, T1.6b, T1.6c DONE 2026-12-09, merged
+            2026-12-10 (T0.7 in-game metrics + T2.2a/b/c still open)
         MAN WIN: T0.8, T3.2b
-Wave 1  T1.7a + T1.7b → MC 1.26 boots → T1.7c → T2.1a       (MAN One)
+Wave 1  T1.7a + T1.7b → 1.26 loads + renders → T1.7c → T2.1a   (MAN One, 2026-12-10)
+        T1.7d (new 2026-12-10): the libPlayFabMultiplayer.so loader crash that is
+            now the only thing between us and a 1.26 menu
         T1.1b: design spike, then implementation             (MAN One + MAN Two inventory)
-        T2.3a: macOS half + Linux half in parallel            (MAN One / MAN Two)
+        T2.3a: macOS half DONE 2026-12-10; Linux half still open (MAN Two)
 Wave 2  T1.5b (MAN One, after MAN Two's pthreads commits)
         T2.1c, T3.2a                                         (MAN One)
         T3.1a/b, T3.2c, T3.3a                                 (MAN Two)
@@ -536,6 +543,90 @@ built back to back — see "What to do next".
 
 > Superseded by the **Status report — 2026-12-03** above. Kept for history.
 
+---
+
+## MAN One — Wave 1: merge + everything past T1.7a (2026-12-10, macOS/arm64)
+
+Starting state: `man-one/wave0` at `445387f`, everything local and unpushed.
+
+### 1. Merged MAN Two's Wave 0 (`bc4dc03`)
+
+`origin/man-two/wave0` (`d40af45`, MAN Two = Anuvab765) carries T1.3a, T1.5a, T1.5c, T1.7a, T1.6b,
+T1.6c + their Linux tracker and environment notes. Neither side branched off the other, so the two
+submodule pointers conflicted and were resolved to the *merge* commits that combine both branches:
+
+| Submodule | Merge commit | Contents |
+| --- | --- | --- |
+| `libc-shim` | `282ecd6` | MAN One's T1.2a/b + T1.4a + T1.7b + MAN Two's T1.7a/T1.5c/T1.5a/T1.3a |
+| `mcpelauncher-client` | `ddab00d` | MAN One's T1.6a + T2.1b + T1.1a fallout + MAN Two's T1.6b/T1.6c |
+
+MAN Two's task branches were fetched from `Anuvab765/*` into `refs/remotes/man-two/*` in both
+submodules so the merge is repeatable. `tasks.md` merged cleanly (their tracker section is now in
+this branch) and `CMakeLists.txt`/`AGENTS.md` needed no conflict resolution (MAN Two touched
+neither; the only AGENTS.md difference was the base `ng` text that X.2 had already replaced).
+
+### 2. The macOS spot-check found two real bugs in T1.7a (rule 2 pays off again)
+
+The merged tree did **not** run the game on macOS: MC 1.21.114.1 aborted with SIGSEGV inside
+`google_breakpad` right after `setCachedDeviceId`. Bisected to T1.7a (`ee1f28a`), then to the exact
+lines. Both bugs would have hit Linux at game runtime too — MAN Two's runtime testing only ever
+exercised their own `bench/tests` binary, never the real game.
+
+1. **Build break (`bd66088`)**: the macOS SDK declares `sigemptyset`/`sigfillset`/`sigaddset`/
+   `sigdelset`/`sigismember` as function-like macros over the *host* `sigset_t`; on glibc they are
+   plain functions. `pthreads.h`'s declarations did not parse and the conversion helpers could not
+   call the real libSystem functions. Fixed by dropping the macros in `pthreads.h` (the same trick
+   `common.cpp` already used via lambdas). Only `pthreads.cpp`/`common.cpp` include that header.
+2. **Runtime stack smash (`4379774`)**: `sigemptyset`/`sigfillset` and the `pthread_sigmask`/
+   `sigprocmask` oldset conversion memset the full 128-byte bionic `sigset_t`, but the game's
+   `sigset_t` on this path is smaller — the memset smashed the caller's frame. Proven by
+   bisection: restricting the writes to the first 8 bytes boots the game, 128 bytes kills it. Android
+   only defines signals 1..64 (SIGRTMAX), which fit in the first word on LP64 / first two on ILP32, so
+   only that prefix is written now and the signo bound checks are clamped to 64. Verified: 1.21.114.1
+   boots with 0 SIGSEGV, Breakpad and the GL renderer lines present.
+
+### 3. T1.7c — the mvk-angle path is reachable (`b13b955`)
+
+`elg_lib` did have a consumer after all: the patched GLFW defines it (and `gles_lib`) as strong
+symbols and dlopens them, so the weak definitions in `main.cpp` do override them — the audit's
+"no consumer" conclusion came from not being able to see the fetched GLFW. What was genuinely missing
+is `gles_lib`: without it the ES path kept the Metal `libGLESv2.dylib`, and because GLFW matches the
+two sonames' "lib" prefixes against each other, a mixed EGL/GLES pair failed to load a client library
+at all. Both are overridden together now, gated on all three mvk-angle files existing so a partial
+provisioning falls back to the Metal pair as a whole.
+
+**Verified with 1.26.45.1** (`bench/results`-style 45 s run): the launcher logs the mvk-angle paths,
+MoltenVK 1.4.1 initializes on the Apple M2 and creates 3 swapchain images — the ANGLE-Vulkan path
+runs instead of being dead code. 1.26.45.1 still does not reach the menu; that is now **T1.7d**.
+
+### 4. T2.1a — backend per build (`1eacd48`), T2.1c — V8 JIT probe (`fae6388`)
+
+- T2.1a: `vulkan` for the mvk-angle build, `metal` for the Metal ANGLE fallback,
+  `MCPELAUNCHER_ANGLE_PLATFORM` as the debug/fps override. Sequenced after T1.7c as the correction
+  note required — the env var is no longer tuned against the wrong binary.
+- T2.1c: the launcher probes for MAP_JIT instead of assuming the entitlement, so unsigned builds stay
+  `--jitless` and signed ones get the JIT; `macos-jit.entitlements` is provided for packaging.
+  Verified with an ad-hoc-signed build: JIT enabled, 60 s run, no crash.
+
+### 5. T2.3a — macOS half (`d7ceb46` in `game-window`)
+
+A clean `GAMEWINDOW_SYSTEM=SDL3` build needed one fix: SDL3's video and hidapi objects reference
+IOKit (and GameController) on macOS, which the GLFW backend never pulled — the client did not link.
+With that fixed a fresh configure + build succeeds and **MC 1.21.114.1 boots and renders on the SDL3
+window backend** (3612 log lines, 0 SIGSEGV, gamepad mappings load, ANGLE unchanged). The interactive
+pass (keyboard/mouse/gamepad, DPI/resize, text input) still needs the user's machine; the Linux half
+is MAN Two's.
+
+### Push status (as of 2026-12-10)
+
+- The superproject work is committed on `man-one/wave0` (`bc4dc03`..`be1be7c`) and **not pushed yet** at
+  the time of writing — see the session summary for the final push state.
+- As before, the submodules' `origin` remotes point at the upstream `minecraft-linux/*` repos, so the
+  submodule branches cannot be pushed to them. Until `Tushar04-Master/libc-shim` and
+  `Tushar04-Master/mcpelauncher-client` forks exist (which `.gitmodules`' relative URLs already
+  expect), a fresh clone of this superproject can only compose with `Anuvab765/*` or by fetching the
+  SHAs directly.
+
 **Done so far:**
 - Toolchain on this macOS machine (Homebrew): cmake 4.5.1, ninja 1.13.2, Qt 6.12 (full).
 - Initialized the previously-missing submodules: `sdl3`, `imgui`, `mcpelauncher-webview`.
@@ -621,7 +712,7 @@ built back to back — see "What to do next".
 
 **Modules:** `libc-shim`
 
-- [ ] **T1.3a** — **Owner: MAN Two** — Refactor `iorewrite0` in `libc-shim/src/iorewrite.h:5-19`: stack buffer
+- [x] **T1.3a** — **Owner: MAN Two** — Refactor `iorewrite0` in `libc-shim/src/iorewrite.h:5-19`: stack buffer
       (`char[PATH_MAX]`) or `std::string_view` fast path when no prefix in
       `shim::rewrite_filesystem_access` matches; only heap-allocate on an actual rewrite hit.
       The two-arg variant (`iorewrite.h:35`) and the `org(...)` wrappers at lines 24/35 must keep
@@ -645,7 +736,7 @@ built back to back — see "What to do next".
 
 **Modules:** `libc-shim`
 
-- [ ] **T1.5a (M, Linux)** — **Owner: MAN Two** — In-place `pthread_mutex_t`: store Linux's 40-byte
+- [x] **T1.5a (M, Linux)** — **Owner: MAN Two** — In-place `pthread_mutex_t`: store Linux's 40-byte
       `::pthread_mutex_t` directly inside `bionic::pthread_mutex_t` (`int32_t data[10]`), see
       `libc-shim/src/pthreads.h:90-116` + `pthreads.cpp:307-346`. Removes a `malloc` + indirection
       per lock/unlock. `static_assert(sizeof(::pthread_mutex_t) <= sizeof(bionic::pthread_mutex_t))`.
@@ -653,7 +744,7 @@ built back to back — see "What to do next".
 - [ ] **T1.5b (M, macOS)** — **Owner: MAN One** — `sizeof(::pthread_mutex_t) == 64` > 40 bytes, so in-place doesn't fit:
       replace per-mutex `malloc`/`free` with a lock-free slab pool of 64-byte slots. Same for cond
       vars if the same pattern exists.
-- [ ] **T1.5c (S)** — **Owner: MAN Two (futex) + MAN One (macOS ulock_wait)** — `shim::pthread_once` (`pthreads.cpp:498-512`): replace the
+- [x] **T1.5c (S)** — **Owner: MAN Two (futex) + MAN One (macOS ulock_wait)** — `shim::pthread_once` (`pthreads.cpp:498-512`): replace the
       `std::this_thread::yield()` spin at line 511 with `::pthread_once` semantics or a futex/ulock
       wait (`ulock_wait` on macOS / `futex` on Linux).
 - **Acceptance:** stress test — world load + 10-min gameplay + world save on both platforms;
@@ -672,11 +763,11 @@ built back to back — see "What to do next".
       restricted to `size % pagesize != 0`, which is what guarantees a readable zero byte right after
       the data and therefore keeps `AAsset_getBuffer` null terminated like the heap path; page-aligned
       files would need a page past EOF (SIGBUS) and fall back to the read.
-- [ ] **T1.6b (M)** — **Owner: MAN Two** — `fake_looper.cpp:126-156` `FakeLooper::pollAll`: replace the per-FD
+- [x] **T1.6b (M)** — **Owner: MAN Two** — `fake_looper.cpp:126-156` `FakeLooper::pollAll`: replace the per-FD
       `poll(&f, 1, 0)` loop at line 145 with one `poll(fds.data(), fds.size(), 0)` per call, then
       dispatch ready FDs. Preserve `ALooper_pollAll` callback semantics (`jni_support.cpp:340`
       drains with timeout 0 — must not block).
-- [ ] **T1.6c (M)** — **Owner: MAN Two** — `jni/sdl3audio.cpp:39-50`: replace the `sleep_for(1ns)` spin (lines 40/49) with
+- [x] **T1.6c (M)** — **Owner: MAN Two** — `jni/sdl3audio.cpp:39-50`: replace the `sleep_for(1ns)` spin (lines 40/49) with
       an adaptive sleep or a pull-based SDL3 audio stream callback, matching the pattern in
       `fake_audio.cpp` (~line 113).
 - **Acceptance:** T0 startup target (>30% with T1.1) and CPU-while-idle-in-menu drops measurably
@@ -693,7 +784,7 @@ is an upstream gap, not a local regression. A full UND-symbol diff (1.21.114.1 =
 game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
 `libc++_shared.so`, `libfmod.so`).
 
-- [ ] **T1.7a (S)** — **Owner: MAN Two** — Implement and register `pthread_sigmask` in `libc-shim/src/pthreads.cpp`
+- [x] **T1.7a (S)** — **Owner: MAN Two** — Implement and register `pthread_sigmask` in `libc-shim/src/pthreads.cpp`
       (alongside the other `add_pthread_shimmed_symbols` entries, registered at `pthreads.cpp:534-601`).
       - **Constraint:** libc-shim's existing signal shims (`signal`, `sigaction`, `sigprocmask`,
         `sigemptyset`, `sigfillset`, `sigaddset`) are **deliberate no-op stubs**
@@ -725,7 +816,13 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
       - **Verification method:** re-run the UND-symbol diff
       (`xcrun llvm-objdump -T` on the stripped `libminecraftpe.so`; `nm`/`dyld_info` do not work on
       it) and confirm zero new plain-C symbols are unresolved for 1.26.45.1.
-- [ ] **T1.7c (M)** — **Owner: MAN One** — Make the MC ≥ 1.26.10 ANGLE/Vulkan path actually reachable.
+- [x] **T1.7c (M)** — **Owner: MAN One** — Make the MC ≥ 1.26.10 ANGLE/Vulkan path actually reachable.
+       **Done 2026-12-10 (macOS/arm64).** `elg_lib` was only half of the wiring: the patched GLFW also dlopens a `gles_lib`
+       for ES contexts and matches the two sonames' "lib" prefixes against each other, so an EGL/GLES pair from
+       different ANGLE builds either failed to load a client library or silently used the Metal GLES. Both are
+       overridden now (and all three mvk-angle files must exist, or the Metal pair stays as a whole). Verified with
+       1.26.45.1: the launcher picks up the mvk-angle paths, MoltenVK 1.4.1 initializes on the Apple M2 and creates
+       3 swapchain images — the path is reachable instead of dead code. A 1.26 menu still waits on T1.7d.
       `mcpelauncher-client/src/main.cpp:250-275` already sets `ANGLE_DEFAULT_PLATFORM=vulkan`,
       `VK_ICD_FILENAMES` and the weak `elg_lib` (`main.cpp:100`, `:257`) to point at
       `…/Frameworks/mvk-angle/` (ANGLE-Vulkan + MoltenVK 1.4.1 — verified working: *"Created 3
@@ -740,6 +837,21 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
   against the official app). The upstream app's failure on the same version is documented as the
   reference "before" state.
 
+- [ ] **T1.7d (S, new 2026-12-10)** — **Owner: MAN One (first pass) + whoever has linker insight** — The
+      `libPlayFabMultiplayer.so` ELF constructor crashes the Android-style loader during the second
+      `dlopen` of MC 1.26.45.1. Facts: the first attempt fails on `glBindRenderbuffer` (known noise, also on
+      1.21 where the retry succeeds), the retry loads `libc++_shared`/`libpairipcore`/`libsqliteX` and then
+      SIGSEGVs inside `soinfo::call_constructors` for `libPlayFabMultiplayer.so`. Under lldb the first bad
+      access is `EXC_BAD_ACCESS (code=1, address=0x404910)` — the guard/lazy-init pattern at
+      `libPlayFabMultiplayer.so+0x3ff944` jumps through a GOT slot that still holds the raw 0x404910
+      instead of a resolved address, i.e. an unresolved lazy-binding relocation for this library. The
+      game's own lib only has 31 imports (`__assert2`, `__cxa_atexit`, zlib, `memfd_create`,
+      `__system_property_get`, `modf`, `pow`, `dl_iterate_phdr`, string helpers), so the missing piece
+      is narrow. It was not reachable before T1.7a (which supplied `pthread_sigmask`) — it is the 1.26
+      blocker that T1.7a/T1.7b/T1.7c exposed.
+      - **Acceptance:** MC 1.26.45.1 reaches the main menu on macOS (then repeat on Linux), or the exact
+        missing reloc/symbol is named and recorded as an upstream gap.
+
 ---
 
 ## Phase 2 — Graphics & platform-native rendering
@@ -748,7 +860,11 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
 
 **Modules:** `mcpelauncher-client`
 
-- [ ] **T2.1a (M)** — **Owner: MAN One** — `main.cpp:258`: currently `setenv("ANGLE_DEFAULT_PLATFORM", "vulkan", true)`.
+- [x] **T2.1a (M)** — **Owner: MAN One**
+       **Done 2026-12-10.** With T1.7c the env var only ever affected the mvk-angle (Vulkan-only) build, so the
+       backend now follows the build that is actually loaded: vulkan for mvk-angle, metal for the Metal ANGLE
+       fallback, with `MCPELAUNCHER_ANGLE_PLATFORM` (or a pre-set `ANGLE_DEFAULT_PLATFORM`) as the override for
+       fps comparisons. The fps comparison itself is still blocked on T1.7d (1.26 cannot reach gameplay). — `main.cpp:258`: currently `setenv("ANGLE_DEFAULT_PLATFORM", "vulkan", true)`.
       Switch macOS to `"metal"` (GLES → ANGLE → Metal, dropping the MoltenVK hop). Gate per-platform;
       keep `vulkan` fallback behind an env override. Compare FPS/frame-pacing with T0.
       **Correction from the 2026-12-03 audit:** this `setenv` lives inside the
@@ -767,7 +883,13 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
       1.26.45.1 — so `glLinkProgram`/`glUseProgram` are the only code that can change that state.
       A program that never went through `glLinkProgram` now gets a VAO generated on first use instead
       of throwing from `vaoMap.at()`.
-- [ ] **T2.1c (L)** — **Owner: MAN One** — V8 JIT on Apple Silicon: `main.cpp:152-153` passes `--jitless` (comment explains
+- [x] **T2.1c (L)** — **Owner: MAN One**
+       **Code half done 2026-12-10.** Instead of assuming the entitlement, the launcher probes it: it mmaps one
+       MAP_JIT page at startup and only drops `--jitless` when that succeeds, so unsigned developer builds (and
+       anything the packaging flow has not signed) keep the old safe default. `macos-jit.entitlements`
+       (allow-jit) is provided for the packaging flow. Verified with an ad-hoc-signed build: the JIT is enabled and
+       MC 1.21.114.1 runs 60 s with no crash. Still owed: a JS benchmark with JIT vs jitless and the
+       hardening/DMG packaging (user decision 4). — V8 JIT on Apple Silicon: `main.cpp:152-153` passes `--jitless` (comment explains
       why). Replace with `MAP_JIT` + `com.apple.security.cs.allow-jit` entitlement; keep `--jitless`
       on Intel/Rosetta until proven stable. Requires codesign changes in the DMG/packaging flow
       (macos-builder) — verify with a locally signed build first.
@@ -797,7 +919,12 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
 
 **Modules:** `game-window`, superproject
 
-- [ ] **T2.3a** — **Owner: MAN One (macOS half) + MAN Two (Linux half)** — Validate `GAMEWINDOW_SYSTEM=SDL3` end-to-end on macOS and Linux: windowing, input,
+- [x] **T2.3a** — **Owner: MAN One (macOS half) + MAN Two (Linux half)**
+       **macOS half done 2026-12-10.** A clean `GAMEWINDOW_SYSTEM=SDL3` configure + build needed one fix
+       (`game-window`: link IOKit/GameController — SDL3's video and hidapi objects need them on macOS). MC
+       1.21.114.1 then boots and renders on the SDL3 window backend (gamepad mappings load, ANGLE unchanged).
+       Still owed: the interactive pass (keyboard/mouse/gamepad, DPI/resize, text input) needs the user's machine,
+       and the Linux half is MAN Two's. — Validate `GAMEWINDOW_SYSTEM=SDL3` end-to-end on macOS and Linux: windowing, input,
   gamepad (`gamecontrollerdb`), audio (`USE_SDL3_AUDIO`), DPI/resize, text input
   (`text_input_handler.cpp`).
 - [ ] **T2.3b** — **Owner: MAN One (lands after MAN Two's Linux pass)** — Flip `GAMEWINDOW_SYSTEM_DEFAULT` (`game-window/BuildSettings.cmake`) to SDL3 once
@@ -986,11 +1113,11 @@ Ordered by what unblocks what, not by task id.
    the same clean state (`git stash` the diff, build `before`, `after`, then run each with
    the same `DURATION`/`LABEL`) and record it as `bench/baseline-<date>.md`. Until then
    T1.6a's "startup improves" acceptance is simply untested.
-4. **Confirm T1.7b at runtime as soon as 1.26 can load.** My verification is static
-   (symbol diff + a driving test for `frexpl`). The cheap runtime check is to run 1.26.45.1
-   and confirm the error message names *only* `pthread_sigmask` — that proves `ldiv` and
-   `frexpl` now resolve. Blocked on MAN Two's T1.7a, so coordinate; note the open question
-   about whether `pthread_sigmask` should be a real wrapper or a stub.
+4. ~~**Confirm T1.7b at runtime as soon as 1.26 can load.**~~ **Done 2026-12-10.** With MAN
+   Two's T1.7a merged, the 1.26.45.1 run now fails on `glBindRenderbuffer` (known noise) and
+   then inside `libPlayFabMultiplayer.so` — it no longer names `pthread_sigmask`, which
+   proves `ldiv`/`frexpl`/`pthread_sigmask` all resolve. That run also proved the mvk-angle
+   path is live. The remaining blocker is **T1.7d** (new).
 5. **T1.1c** (IPO + `-mcpu=apple-m1`, LTO gating) is the next genuinely independent perf
    task and is now safe to do, because it cannot touch the allocator. Measure it against
    the same back-to-back protocol as (3).
@@ -1003,3 +1130,23 @@ Ordered by what unblocks what, not by task id.
    (b) on Linux the libc namespace is built by `linker::load_library("libc.so", libC)`
    (no real libc.so), so MAN Two should confirm `frexp`/`ldiv`/`frexpl` resolve there too
    — macOS resolves them from the prebuilt bionic libc, which is a different path.
+
+---
+
+## What to do next — MAN One, after Wave 1 (2026-12-10)
+
+1. **T1.7d is now the gate on "MC 1.26 boots"** (and therefore on any 1.26 fps comparison for
+   T2.1a). The crash is a lazy-binding-style GOT jump inside `libPlayFabMultiplayer.so`'s ELF
+   constructor; profile it with lldb on this machine (the `EXC_BAD_ACCESS code=1
+   address=0x404910` signature is already recorded in the T1.7d entry).
+2. **Open a world on this build (1.21.114.1) and confirm a save/load cycle** — still the
+   oldest unverified claim (T1.6a's mmap, T2.1b's VAO cache, and now T2.1c's JIT path all want
+   gameplay, not just a menu). Needs the user's machine.
+3. **T1.5b is unblocked** — MAN Two's pthreads commits are merged, so the macOS mutex slab
+   pool is the next purely-local task. Pair it with the sigset size lesson: check the real
+   game at runtime, not only the micro tests.
+4. **T2.2a/b/c are back with MAN Two** (their Wave 0 list) — do not touch `fake_egl.cpp`/
+   `fake_swappygl.cpp`; the ownership table stands.
+5. **T2.3b needs MAN Two's Linux SDL3 pass first.** The macOS half of T2.3a now passes a
+   clean build + boot; the interactive input pass is still owed from the user's machine.
+6. **Submodule push problem is still open** — see "Push status" in the Wave 1 section.
