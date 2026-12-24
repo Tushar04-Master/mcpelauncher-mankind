@@ -1,0 +1,27 @@
+[package]
+name = "mcpelauncher-ipc"
+version = "0.1.0"
+edition = "2021"
+description = "Cross-platform async IPC channel for mcpelauncher (plan.md §3.3, T3.3d), replacing simple-ipc/RpcCallbackServer; linked into the launcher as a static library through a cbindgen C ABI"
+license = "Apache-2.0"
+[lib]
+crate-type = ["staticlib", "cdylib"]
+path = "src/lib.rs"
+
+# The workspace-wide panic = "abort" (a Rust panic must never unwind across the
+# C ABI) is set in the root Cargo.toml - a profile in a member is ignored.
+
+[build-dependencies]
+cbindgen = "0.29"
+
+# No runtime dependency on purpose: the socket layer is std, so the channel
+# costs nothing to build and nothing to cross-compile.  The async behaviour is
+# in the channel itself (non-blocking, several clients at once, incremental
+# reads) rather than in a runtime that C would have to host - see the docs in
+# lib.rs for why.
+[dependencies]
+
+# Windows named pipes need the sys crates; MAN WIN's share of this task lands
+# them.  Until then the crate compiles the Unix channel only and reports
+# Unsupported on Windows.
+[target.'cfg(windows)'.dependencies]

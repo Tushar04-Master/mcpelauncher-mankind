@@ -1,0 +1,35 @@
+# T3.3a (MAN Two) — the Cargo workspace root for the Rust service layer
+# (`mcpelauncher-services`, plan.md §3.3).
+#
+# The workspace lives in the superproject so that MAN One can add its crate
+# (T3.3b, Xbox/MSA auth + tokio/reqwest/rustls) and MAN WIN the Windows
+# targets next to it.  `resolver = "2"` keeps feature unification out of the
+# build-dependency graph, which matters because cbindgen is a build dependency
+# here and must not drag its (large) dependency tree into the release profile.
+[workspace]
+resolver = "2"
+members = [
+    "mcpelauncher-services",
+    "mcpelauncher-assets",
+    "mcpelauncher-ipc",
+]
+
+# The default members are the ones `cargo build` without `-p` builds, i.e. what
+# the root CMakeLists.txt invokes.
+default-members = [
+    "mcpelauncher-services",
+    "mcpelauncher-assets",
+    "mcpelauncher-ipc",
+]
+
+# A Rust panic must never unwind across the C ABI: the process would abort from
+# inside the game's stack with a confusing message.  Profiles only take effect
+# at the workspace root - a `[profile]` in a member is silently ignored - so the
+# setting lives here and covers the service layer as MAN One and MAN WIN add
+# their crates.
+[profile.release]
+panic = "abort"
+[profile.dev]
+panic = "abort"
+[profile.test]
+panic = "unwind" 

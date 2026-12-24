@@ -1,0 +1,28 @@
+[package]
+name = "mcpelauncher-services"
+version = "0.1.0"
+edition = "2021"
+description = "Rust service layer of mcpelauncher (plan.md §3.3), linked into the launcher as a static library through a cbindgen C ABI"
+license = "Apache-2.0"
+# The launcher links this crate statically (crate-type = staticlib) and also
+# exposes it as a cdylib, so the C ABI can be tested standalone.
+[lib]
+crate-type = ["staticlib", "cdylib"]
+path = "src/lib.rs"
+
+# The workspace-wide panic = "abort" (a Rust panic must never unwind across
+# the C ABI) is set in the root Cargo.toml - a profile in a member is ignored.
+
+# cbindgen runs in build.rs and writes the header for the C++ side into
+# OUT_DIR, so nothing has to be installed globally and the header always
+# matches the crate that was just built.
+[build-dependencies]
+cbindgen = "0.29"
+
+[features]
+default = []
+# Enables the tokio/reqwest/rustls based services of T3.3b.  Off by default so
+# that the scaffold and the C ABI test do not build a whole async runtime.
+services-http = []
+
+[dependencies]

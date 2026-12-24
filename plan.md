@@ -99,6 +99,50 @@ To maximize long-term performance, maintainability, and cross-platform reach acr
 - **Replace `epoll-shim` (`kqueue` `EVFILT_USER` round-trips):** In [epoll-shim/src/epoll.c](epoll-shim/src/epoll.c#L32-L108), replace the 12-kevent-per-FD kernel state encoding with an in-process user-space FD state table (reducing `epoll_ctl` from 5 syscalls to 1), and add a Windows `IOCP`/`wepoll` backend behind the same C ABI.
 - **Zig as Cross-Compiler & Shim Layer (Optional):** Use Zig's `@cImport` and explicit allocator model for `libc-shim` and `mcpelauncher-linker` to guarantee zero hidden allocations and unified Linux/macOS/Windows cross-compilation.
 
+#### T3.2c decision (MAN Two, Linux, 2026-12-11) — **NO-GO for a Zig rewrite; keep Zig as a C/C++ compiler**
+
+Go/no-go for porting `libc-shim` and `mcpelauncher-linker` to Zig. Evidence from the Linux
+x64 box, where Zig 0.17.1 is *already* the toolchain (`zig cc` / `zig c++` → clang 22, `ld.lld`)
+and builds this whole tree: both windowing configs, 473/473 targets, and 169 shim/unit checks.
+
+**Why not a rewrite:**
+
+1. **It is not a port, it is a rewrite.** `libc-shim` is C++ with exceptions, the STL and libc++
+   (`libc++_shared.so` is loaded by the game), and `mcpelauncher-linker` manipulates ELF/`dlopen`
+   in C++. Zig cannot consume C++ headers (`@cImport` is C-only), has no exceptions, no STL and
+   limited C++ ABI interop — the two modules would be rebuilt from scratch and would lose the
+   ABI compatibility they exist to provide.
+2. **"Zero hidden allocations" is already reachable in C++.** The shim's allocator is owned by us
+   (malloc hooks), and the measured hot paths already hit zero: T1.3a measured 1000 `iorewrite`
+   calls at 0 allocations (was 1000), and T1.5a stores the host `pthread_mutex_t` in place, so a
+   mutex costs no `malloc`/`free` either. An explicit Zig allocator model would add a rewrite to
+   solve a problem that is already measured and fixed in the current code.
+3. **"Unified cross-compilation" is not achievable with this tree.** Zig would still need the
+   target sysroots (glibc/musl/macOS/Windows); this box has exactly one (Linux x64) and no macOS
+   or Windows sysroots. MAN One builds with Xcode's clang and MAN WIN with MSVC/clang-cl, so the
+   macOS and Windows halves would keep their own compilers — "unified" would be one compiler for
+   Linux plus two for everyone else.
+4. **Concrete maintenance cost is already visible.** Zig is clang, but not flag-identical: it
+   rejects the standard `-march=x86-64-v2` and spells the same target `x86_64_v2` (T3.1c hit this
+   and now accepts both spellings). Every "portable" build flag in this repo has to be checked
+   against two spellings; a Zig rewrite multiplies that across the whole build.
+
+**What Zig *is* good for here — and what stays:** Zig as the C/C++ **driver**, which is how it is
+already used. It builds every target and every test with no root and no system dev packages, and
+that is worth keeping. That is a toolchain decision, not a source-language one.
+
+**The tractable part of §3.2 stays as planned:** the pure-C shims (`epoll-shim` in T3.2a, and any
+new C shim) are written in C23 with the project's existing clang/gcc — that composes with all
+three platforms' compilers and needs no new toolchain.
+
+**Revisit triggers:** (a) a pure-C, fully-owned-ABI component that must be cross-compiled to macOS
+and Windows from Linux with no other toolchain available; (b) a measurement showing hidden
+allocations in a hot path that C++ cannot remove; (c) MAN One's or MAN Win's compilers failing to
+deliver the T3.1c baseline ISA/ThinLTO, where Zig's multi-target LTO would become the unifier.
+Note this decision is provisional in the order given by the plan: T3.2a (MAN One's `epoll-shim`
+rewrite) lands first, and if it shows C23 is not enough for the FD state table, this decision is
+re-opened.
+
 ### 3.3 Migrate Surrounding Services to **Rust** (C-ABI Static Library)
 Move non-hot-path, security-sensitive, and I/O-heavy components into a Rust crate (`mcpelauncher-services`) linked statically via C ABI (`cbindgen`):
 - **Xbox Live / MSA Auth & WebSocket/HTTP (`lib_http_client`, `msa-daemon-client`):** Replace custom OpenSSL/cURL/IPC boilerplate with `tokio` + `reqwest` + `rustls`.
