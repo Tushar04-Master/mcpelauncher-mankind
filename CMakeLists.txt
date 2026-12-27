@@ -167,14 +167,18 @@ if (USE_GAMECONTROLLERDB AND BUILD_CLIENT)
     include(ext/gamepad_mappings.cmake)
 endif()
 
-# OFF deliberately, not ON: turning snmalloc on for the launcher's own allocations
-# makes MC 1.21.114.1 abort inside libEGL during window creation with
-# ___BUG_IN_CLIENT_OF_LIBMALLOC_POINTER_BEING_FREED_WAS_NOT_ALLOCATED, because a
-# pointer crosses the host-malloc/snmalloc boundary and is freed by the wrong
-# allocator. That is exactly the cross-allocator risk T1.1b has to resolve first.
-# Keep the default OFF until then; -DUSE_SNMALLOC=ON still builds and is usable
-# for investigating, but it does not run the game.
-option(USE_SNMALLOC "Use the snmalloc allocator" OFF)
+# T1.1a (re-done 2026-12-27 after T1.1b landed): ON routes the *game's*
+# allocator imports - which resolve through the libc-shim symbol tables - to
+# snmalloc via shim::set_allocator_hooks, while the host keeps
+# libsystem_malloc. The old T1.1a attempt crashed because it compiled
+# snmalloc's global operator new override into the client (launcher-side
+# pointers freed by host dylibs through libsystem); that override is gone.
+# Verified on macOS/arm64: MC 1.21.114.1 boots and runs 60 s, a process
+# sample shows the game's allocations landing in
+# snmalloc::CoreAllocator::small_alloc, and a 50 s MCPelauncher_ALLOC_CANARY=1
+# run reports zero heap-boundary violations. World save/load cycles still
+# need a user session; -DUSE_SNMALLOC=OFF remains the fallback.
+option(USE_SNMALLOC "Route the game's allocations to snmalloc (host keeps the system allocator)" ON)
 option(USE_SDL3_AUDIO "Always use SDL audio" ON)
 
 if (BUILD_CLIENT)

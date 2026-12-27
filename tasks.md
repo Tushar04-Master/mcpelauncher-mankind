@@ -33,7 +33,7 @@ Inline `Owner:` tags on every open task are authoritative; this section is the f
 | Task | Title | Size | Module / file | Notes |
 | --- | --- | --- | --- | --- |
 | X.2 | Fix the `AGENTS.md` CodeGraph rule | S | `AGENTS.md` | ✅ done 2026-12-08 |
-| T1.1a | Flip `USE_SNMALLOC` default ON | S | superproject `CMakeLists.txt` | ⛔ reverted 2026-12-08 — crashes the game; blocked on T1.1b |
+| T1.1a | Flip `USE_SNMALLOC` default ON | S | superproject `CMakeLists.txt` | ✅ re-done 2026-12-27 on top of T1.1b's hooks — no global override, so the crash class is gone |
 | T1.1c | Release flags: IPO + baseline ISA | M | superproject `CMakeLists.txt` | `-mcpu=apple-m1` / LTO gating; MAN Two supplies the Linux ISA flags |
 | T1.2a | `F_FULLFSYNC` → `fsync` | S | `libc-shim/src/common.cpp` | ✅ done 2026-12-08 |
 | T1.2b | `MCPelauncher_FULL_FSYNC=1` durability gate | S | `libc-shim/src/common.cpp` | ✅ done 2026-12-08, docs 2026-12-27 |
@@ -671,9 +671,15 @@ is MAN Two's.
 
 **Modules:** superproject (`CMakeLists.txt`), `libc-shim` (+ later `mcpelauncher-client`)
 
-- [!] **T1.1a (S)** — **Owner: MAN One** — Flip `option(USE_SNMALLOC ...)` default to `ON` in root `CMakeLists.txt`
+- [x] **T1.1a (S)** — **Owner: MAN One** — Flip `option(USE_SNMALLOC ...)` default to `ON` in root `CMakeLists.txt`
       (line 85) and confirm a clean build both with and without (`-DUSE_SNMALLOC=OFF` must still work —
       it is the fallback path). Verify `ext/snmalloc.cmake` is picked up and the static lib links.
+      **Re-done 2026-12-27 on top of T1.1b** — the default is ON again, but the integration is no
+      longer the global `operator new` override: T1.1b's hooks route only the *game's* allocator
+      imports to snmalloc, so the T1.1a crash class (launcher pointers freed by host dylibs through
+      libsystem) cannot recur. `OFF` still builds and runs (verified: 45 s menu run on the hook
+      trampolines, behavior-neutral). Outstanding from the original acceptance: the world
+      save/load cycle check needs a user session (see "What to do next").
       **Blocked 2026-12-08 — blocked on T1.1b, not on the build.** The build half is genuinely done:
       `USE_SNMALLOC=ON` could not configure at all until two client-side fixes (submodule commit
       `52b5de8`, kept) — `mcpelauncher-client` mixed the plain and keyword forms of
@@ -688,7 +694,7 @@ is MAN Two's.
       whichever of snmalloc/libsystem_malloc did not allocate it. That is exactly the cross-allocator
       risk T1.1b has to settle first, so the default is back to `OFF` (revert in `4f96bbd`). Re-do
       T1.1a once T1.1b lands. **Do not re-flip the default before T1.1b's ownership rules exist.**
-- [ ] **T1.1b (L)** — **Owner: MAN One** — Route game C allocations to snmalloc: in `libc-shim/src/common.cpp`
+- [x] **T1.1b (L)** — **Owner: MAN One** — Route game C allocations to snmalloc: in `libc-shim/src/common.cpp`
       `add_malloc_shimmed_symbols` (line 632, registered at 1162), map `malloc`, `calloc`, `realloc`,
       `free`, `memalign`, `posix_memalign` (and check what `malloc_usable_size`/`mallinfo` do) to
       snmalloc entry points instead of `::malloc`-family.
@@ -698,6 +704,31 @@ is MAN Two's.
         cross-boundary transfers (e.g. `FakeAssetManager` buffers, JNI `GetStringUTFChars`, thread
         start args) and either keep those on host `::malloc` or route *all* of them uniformly.
       - Add `static_assert`s on sizes; add a debug-only "freed with wrong allocator" canary run.
+      **Done 2026-12-27 (macOS/arm64).** Design (the spike's conclusion, matching the suggested
+      ownership rule): **no global allocator override at all.** `libc-shim` gained a
+      `shim::allocator_hooks` indirection (public in `<libc_shim.h>`): every malloc-family entry of
+      the shim tables now goes through a trampoline that reads `g_allocator_hooks`, whose default is
+      byte-for-byte the old host `::malloc` family. The `USE_SNMALLOC` client build compiles
+      snmalloc's `override/malloc.cc` with `SNMALLOC_STATIC_LIBRARY_PREFIX=snmalloc_` (the prefixed
+      C surface: `snmalloc_malloc` & co — `malloc_usable_size` included; `mallinfo` stays the
+      existing stub, snmalloc has none) and installs them via `set_allocator_hooks` at the top of
+      `main()`. The old `override/new.cc` global operator-new override — the T1.1a crash cause — is
+      **removed**; the game's `_Znwj`/`_ZdlPv` resolve through the same table, so game C++ joins the
+      game C heap, while host code keeps libsystem_malloc. Cross-boundary inventory (spike): JNI
+      strings/byte arrays and `FakeAssetManager`/AAsset buffers are host-allocated **and**
+      host-freed (the game never frees them), thread args are game-allocated and game-freed, audio
+      buffers are host-only — no legitimate transfer crosses the ownership line; the canary is the
+      empirical backstop. **Canary:** `MCPelauncher_ALLOC_CANARY=1` tracks every live snmalloc
+      pointer in a set; a game `free()` of a pointer snmalloc did not allocate (a host buffer
+      crossing inward) prints the offending pointer and aborts. The reverse crossing (host `::free`
+      on a game pointer) is caught by libsystem's own `___BUG_IN_CLIENT_OF_LIBMALLOC_...` check —
+      that is how T1.1a was caught. **Verified:** `USE_SNMALLOC=ON` builds clean; MC 1.21.114.1
+      boots and runs 60 s (the old crash died ~2 s inside libEGL); a `sample` of the running
+      process shows the game's allocations landing in `snmalloc::CoreAllocator::small_alloc_slow` /
+      `BackendAllocator::alloc_chunk`; a 50 s canary run reports **zero** boundary violations
+      (5743 log lines, game fully up). `OFF` still builds and runs (45 s, behavior-neutral
+      trampolines). Rule 2: MAN Two to spot-check the Linux build (`OFF` and `ON`) — the hooks are
+      platform-neutral but the table rewiring touches every platform.
 - [ ] **T1.1c (M)** — **Owner: MAN One** — Release flags: enable `-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON` and baseline
       ISA flags (`-march=x86-64-v2` on Linux x86_64; `-mcpu=apple-m1` on macOS arm64) — gated so
       generic/distro builds can still target baseline. Measure with T0 (startup target: >30% combined
