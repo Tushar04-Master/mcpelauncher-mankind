@@ -73,6 +73,13 @@ Environment knobs:
 | `SAMPLE_THREADS` | `1` (default) captures steady-state thread stacks |
 | `SAMPLE_AT` | seconds after launch to capture those stacks (default 20) |
 
+## Launcher runtime env vars (not harness knobs)
+
+| var | meaning |
+|---|---|
+| `MCPelauncher_FULL_FSYNC` | **macOS only.** When set to anything other than `0`/`false`/`off`, the launcher's `fdatasync` shim restores the strict `F_FULLFSYNC` durability behaviour (T1.2b). The default is a plain `fsync`, which is much faster on chunk saves but can lose the last flushes on power loss. Read once at first use. Set it when a benchmark must measure the strict-durability path, or when comparing `fsync`/`fdatasync` wall times with dtruss (see below). |
+| `MCPELAUNCHER_ANGLE_PLATFORM` | Overrides the ANGLE backend (`metal`/`vulkan`) instead of following the provisioned build (T2.1a). Used for fps comparisons between the Metal and mvk-angle ANGLE builds. |
+
 ## Metric definitions (and their honest limits)
 
 - **startup_proxy_s** — spawn → first `[GL] Renderer:` line observed by the 1 Hz monitor (±1 s),

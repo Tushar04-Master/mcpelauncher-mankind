@@ -36,13 +36,13 @@ Inline `Owner:` tags on every open task are authoritative; this section is the f
 | T1.1a | Flip `USE_SNMALLOC` default ON | S | superproject `CMakeLists.txt` | ⛔ reverted 2026-12-08 — crashes the game; blocked on T1.1b |
 | T1.1c | Release flags: IPO + baseline ISA | M | superproject `CMakeLists.txt` | `-mcpu=apple-m1` / LTO gating; MAN Two supplies the Linux ISA flags |
 | T1.2a | `F_FULLFSYNC` → `fsync` | S | `libc-shim/src/common.cpp` | ✅ done 2026-12-08 |
-| T1.2b | `MCPelauncher_FULL_FSYNC=1` durability gate | S | `libc-shim/src/common.cpp` | ✅ done 2026-12-08 (README docs still owed) |
+| T1.2b | `MCPelauncher_FULL_FSYNC=1` durability gate | S | `libc-shim/src/common.cpp` | ✅ done 2026-12-08, docs 2026-12-27 |
 | T1.4a | errno translation hot path | S | `libc-shim/src/errno.h` | ✅ done 2026-12-08 |
 | T1.7b | Register `ldiv` / `frexpl` | S | `libc-shim/src/common.cpp` | ✅ done 2026-12-08; `frexpl` is ABI-translated on arm64, not forwarded |
 | T1.6a | Asset manager move + mmap assets | S | `mcpelauncher-client/src/fake_assetmanager.cpp` | ✅ done 2026-12-08, mmap follow-up included |
 | T2.1b | Flat `vaoMap` + `lastBoundVAO` | S | `mcpelauncher-client/src/gl_core_patch.cpp` | ✅ done 2026-12-08 |
 | T1.1b | Route game C allocations to snmalloc | L | `libc-shim/src/common.cpp` | Cross-allocator design spike first; MAN Two contributes the Linux inventory |
-| T1.5b | macOS mutex slab pool (64-byte slots) | M | `libc-shim/src/pthreads.cpp` | Now unblocked: MAN Two's pthreads commits are merged |
+| T1.5b | macOS mutex slab pool (64-byte slots) | M | `libc-shim/src/pthreads.cpp` | ✅ done 2026-12-27 — spinlock freelist (see the T1.5b entry for why not a tagged CAS stack); 32 checks |
 | T1.7c | Make the MC ≥ 1.26.10 ANGLE/Vulkan path reachable | M | `mcpelauncher-client/src/main.cpp` | ✅ done 2026-12-10 — path reachable and verified; full 1.26 boot now waits on T1.7d |
 | T2.1a | ANGLE `metal` instead of `vulkan` | M | `mcpelauncher-client/src/main.cpp` | ✅ done 2026-12-10 — backend now follows the ANGLE build that is loaded |
 | T2.1c | V8 JIT on Apple Silicon (`MAP_JIT`) | L | client + codesign/packaging | ✅ code half done 2026-12-10 (probe + entitlements); benchmark/DMG packaging still owed |
@@ -716,7 +716,9 @@ is MAN Two's.
       `F_FULLFSYNC`; document in README or launcher help. Match on the env var once at first use, not
       per call. **Done 2026-12-08:** `MCPelauncher_FULL_FSYNC` re-enables `F_FULLFSYNC` when set to
       anything other than `0`/`false`/`off`, read once through a function-local static so the hot path
-      is a single check. **Still open:** the README/launcher-help documentation half is not written.
+      is a single check. **Done 2026-12-27:** the documentation half landed too — `bench/README.md`
+      gained a "Launcher runtime env vars" section (`MCPelauncher_FULL_FSYNC`, plus
+      `MCPELAUNCHER_ANGLE_PLATFORM` from T2.1a).
 - **Acceptance:** T0 chunk-save latency trace shows the 10–50 ms flush spikes gone (metric:
   `fdatasync`/`fsync` wall time); note the durability trade-off in the commit message.
 
@@ -755,9 +757,25 @@ is MAN Two's.
       per lock/unlock. `static_assert(sizeof(::pthread_mutex_t) <= sizeof(bionic::pthread_mutex_t))`.
       Check `PTHREAD_MUTEX_INITIALIZER`-style constants and cond/rwlock interplay.
       **Done (MAN Two, 2026-12-10)** — libc-shim @ `5705a5e`; 59 checks, no malloc/free per mutex, in-place on Linux.
-- [ ] **T1.5b (M, macOS)** — **Owner: MAN One** — `sizeof(::pthread_mutex_t) == 64` > 40 bytes, so in-place doesn't fit:
+- [x] **T1.5b (M, macOS)** — **Owner: MAN One** — `sizeof(::pthread_mutex_t) == 64` > 40 bytes, so in-place doesn't fit:
       replace per-mutex `malloc`/`free` with a lock-free slab pool of 64-byte slots. Same for cond
       vars if the same pattern exists.
+      **Done 2026-12-27 (macOS/arm64)** — libc-shim @ `c58e60f`. Payloads (mutex 64 B + cond 48 B
+      share a 64 B slot class; the rwlock is 200 B on arm64 and gets a 208 B class) are recycled out
+      of 64 KiB chunks; lock/unlock never touch the pool. **Deviation, recorded deliberately:** the
+      freelist is a test-and-test-and-set spinlock, not the literally-lock-free version-tagged Treiber
+      stack the task text imagined — the tagged stack is not airtight (a thread descheduled for
+      milliseconds between its head load and CAS can see a 16-bit tag wrap and be handed the same
+      slot twice = silent corruption), while the spinlock's critical section is two pointer writes,
+      correct under every interleaving, and reinitializable in the fork() child (`pthread_atfork`;
+      `fork` is a shimmed symbol). Linux keeps the T1.5a in-place path untouched.
+      `bench/tests/run-mutex-pool-test.sh`: 32 checks — payload uniqueness/alignment/stability, the
+      lazy static initializer under an 8-thread race, normal/recursive/errorcheck semantics (Darwin
+      reports EDEADLK, not EPERM — translated to bionic's 35), cond producer/consumer, rwlock
+      exclusion, recycling (5000 init/destroy cycles, zero new chunks), 8×3000-iteration concurrent
+      churn with the outstanding counter back to 0, and a fork() child that keeps working. MC
+      1.21.114.1 boots and runs 45 s with the pool active (rule-2 Linux spot-check: the code is
+      `#ifdef __APPLE__`, so MAN Two should confirm the no-op compile on his side).
 - [x] **T1.5c (S)** — **Owner: MAN Two (futex) + MAN One (macOS ulock_wait)** — `shim::pthread_once` (`pthreads.cpp:498-512`): replace the
       `std::this_thread::yield()` spin at line 511 with `::pthread_once` semantics or a futex/ulock
       wait (`ulock_wait` on macOS / `futex` on Linux).
