@@ -873,7 +873,7 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
   against the official app). The upstream app's failure on the same version is documented as the
   reference "before" state.
 
-- [ ] **T1.7d (S, new 2026-12-10)** — **Owner: MAN One (first pass) + whoever has linker insight** — The
+- [x] **T1.7d (S, new 2026-12-10)** — **Owner: MAN One (first pass) + whoever has linker insight** — The
       `libPlayFabMultiplayer.so` ELF constructor crashes the Android-style loader during the second
       `dlopen` of MC 1.26.45.1. Facts: the first attempt fails on `glBindRenderbuffer` (known noise, also on
       1.21 where the retry succeeds), the retry loads `libc++_shared`/`libpairipcore`/`libsqliteX` and then
@@ -887,6 +887,44 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
       blocker that T1.7a/T1.7b/T1.7c exposed.
       - **Acceptance:** MC 1.26.45.1 reaches the main menu on macOS (then repeat on Linux), or the exact
         missing reloc/symbol is named and recorded as an upstream gap.
+      **Diagnosed 2026-12-27 — the game file is corrupt, not a loader gap (acceptance "or" branch met).**
+      Full ELF analysis of `versions/1.26.45.1/lib/arm64-v8a/libPlayFabMultiplayer.so` (4,344,064 bytes,
+      md5 `1ff40c1d1ba9faabb840dd9eb8cd4147`): its `.plt` has 176 stubs, and **135 of them load a
+      `.got.plt` slot that has no relocation of any kind** (not in `.rela.plt`'s 42 JUMP_SLOTs, not in
+      `.rela.dyn`). Those slots keep their file-time prefill `0x404910` — the head of `.plt`, the
+      resolver trampoline — so the first call through any of them branches to the raw file value and
+      dies: exactly the recorded `EXC_BAD_ACCESS address=0x404910`. The called stub (`0x4053b0`, slot
+      `0x4163c8`) has three call sites (`0x3ff954`, `0x3ffff0`, `0x3ffffc`, reached during library
+      init); all 135 dangling stubs are called thousands of times across `.text` (up to 858 calls for
+      one), so **no ELF loader can run this file** — a legitimate toolchain never emits a PLT stub
+      without its relocation. Control: every sibling library in the same directory scores 0 dangling
+      stubs (`libminecraftpe.so` alone has 45,820 stubs, all bound; same for 1.21's), and a clean
+      build of the same library sitting in `~/Library/Application Support/mcpelauncher/mods/
+      mcpelauncher-updates/1.26.45.1/arm64-v8a/patches/` (32 MB, statically linked libc++, 527
+      JUMP_SLOTs, 0 dangling, all of the corrupt file's exports present) **loads and runs its
+      constructors fine** — verified by swapping it into an APFS clone of the version dir
+      (`bench/results/20261227-173907-t1.7d-clean-playfab-lib`): the loader crash is gone and the game
+      advances deep into initialization. Note the library is a hard `DT_NEEDED` of `libminecraftpe.so`
+      — removing it makes the whole load fail ("please reinstall"), so it cannot be skipped.
+      **Fix (user action, game data not repo):** reinstall/repair MC 1.26.45.1 or copy the clean build
+      over the corrupt one. Diagnosis tooling kept at `bench/tests/check-elf-dangling-stubs.py`.
+      The next crash with the clean build is a separate issue: **T1.7e**.
+
+- [ ] **T1.7e (M, new 2026-12-27)** — **Owner: MAN One** — With a *clean* `libPlayFabMultiplayer.so`
+      (see T1.7d), MC 1.26.45.1 now dies during PlayFab init with an uncaught
+      `std::__ndk1::bad_function_call` (calling an empty `std::function`), then a secondary SIGSEGV
+      inside the abort path (`shim::android_set_abort_message` → `fprintf` → signal 11; the crash
+      handler's own backtrace machinery also shows `__llvm_libc::printf_core` from the prebuilt
+      bionic `libc.so` in the mix). Trace: `bench/results/20261227-173907-t1.7d-clean-playfab-lib`
+      (frames: PlayFab `+0x3a2de0`/`+0x3a2708`/`+0x3a25c8`/`+0x3c5c84` under `libminecraftpe.so`
+      init). Two suspects, to be told apart under lldb: (a) the clean build statically links libc++
+      and exports 729 `__ndk1` symbols into the global group — objects (e.g. `std::function`
+      callbacks) crossing the game/PlayFab boundary may mix the two libc++ runtimes; (b) a
+      platform-dependent init step silently no-ops in our shim environment, leaving a callback
+      unset that PlayFab then calls. Also worth fixing regardless: the abort path must not
+      secondary-crash (the shim's abort/fprintf handling).
+      - **Acceptance:** MC 1.26.45.1 reaches the main menu on macOS with the clean PlayFab library
+        (then repeat on Linux), or the throwing `std::function` and its unset condition are named.
 
 ---
 
