@@ -12,10 +12,17 @@ members = [
     "mcpelauncher-services",
     "mcpelauncher-assets",
     "mcpelauncher-ipc",
+    "mcpelauncher-http",
 ]
 
-# The default members are the ones `cargo build` without `-p` builds, i.e. what
-# the root CMakeLists.txt invokes.
+# The default members are the ones `cargo build` without `-p` builds.
+# `mcpelauncher-http` is deliberately NOT a default member and NOT yet in the
+# root CMakeLists.txt MANKIND_RUST_CRATES: it pulls the reqwest/rustls/tokio
+# tree, and the client does not call into it yet (the caller migration -
+# lib_http_client / xbox_live / the websocket client - is the remaining T3.3b
+# step). Wiring it into the default build now would tax every clean build with
+# that dependency tree for a crate nothing calls; it lands together with the
+# migration. It is built and tested on demand: `cargo test -p mcpelauncher-http`.
 default-members = [
     "mcpelauncher-services",
     "mcpelauncher-assets",

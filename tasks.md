@@ -4,13 +4,20 @@ Derived from `plan.md` in the repo root. All code references verified against th
 (Dec 2026). **Last status review: 2026-12-05 — T0 is complete; see `bench/baseline-2026-12-04.md`.
 The dated 2026-12-03 report below is the historical review for later-phase open issues.**
 
-**Latest update: 2026-12-10 — MAN Two's Wave 0 (T1.3a, T1.5a, T1.5c, T1.7a, T1.6b, T1.6c) is
-merged into `man-one/wave0` (`bc4dc03`) and MAN One continued past T1.7a: T1.7c, T2.1a, T2.1c
-and the macOS half of T2.3a are committed. The macOS spot-check required by rule 2 found two
-real bugs in T1.7a (a build break and a runtime stack smash) — both fixed, and both would have
-hit Linux too. MC 1.26.45.1 now gets past every symbol gap, loads, and creates the
-Vulkan/MoltenVK swapchain, but still does not reach the menu: see the new **T1.7d**.
-Not pushed for the submodules (see "Push status" in the Wave 1 section).**
+**Latest update: 2026-12-27 — MAN Two's second wave (T2.2a/b/c, T2.3a-Linux, T3.1a/b/c, T3.2c,
+T3.3a/c/d, X.1, T0.7) is merged into `man-one/wave0` (`0b4389c`), and MAN One then closed out
+its side: T1.5b (macOS sync-payload slab pool), T1.1b+T1.1a (the game's allocations now go to
+snmalloc through libc-shim allocator hooks — no global override, so the T1.1a crash class is
+gone; verified with a `sample` + a 50 s canary run), T3.1a client part (the whole tree builds as
+C++20), T2.3b (SDL3 is the default window system), T1.1c+T3.1c macOS half (gated `-mcpu=apple-m1`
++ ThinLTO, 13.9 % smaller binary), T3.2a (epoll-shim user-space FD state table, epoll_ctl ~5→2
+syscalls, ~6× faster), and the T3.3b service crate `mcpelauncher-http` (rustls/tokio HTTP + MSA
+auth, 10 cargo + 14 ABI checks). **T1.7d is diagnosed**: the 1.26 `libPlayFabMultiplayer.so`
+crash is a *corrupt game file* (135 of its 176 PLT stubs have no relocation), not a loader gap —
+a clean build of the same library loads and runs; the next crash with it (an uncaught
+`bad_function_call` in PlayFab init) is the new **T1.7e**, reproduced and characterized but left
+open (its throw site is unreachable with stock lldb — see the entry). Everything below is
+committed on `man-one/wave0`; see "Push status" for what is on the forks.**
 
 **Work split (2026-12-05):** the remaining work is divided across three developers —
 **MAN One (macOS/arm64)**, **MAN Two (Linux/x64)** and **MAN WIN (Windows x64/arm64)**. Every open
@@ -51,7 +58,7 @@ Inline `Owner:` tags on every open task are authoritative; this section is the f
 | T3.1a (client part) | C++20 fallout — client + libc-shim | L | `mcpelauncher-client`, `libc-shim` | Root standard bump owned by MAN Two |
 | T3.1b (core part) | Hot-path modernization in `libjnivm` / core | L | [x] | `libjnivm` @ `08ce6bf` |  | MAN Two's share. JNI class lookup: `vm->classes` (the map every `FindClass` answers with) used `std::unordered_map<std::string, ...>`, which builds a temporary `std::string` for the `const char*` key the game passes — one heap allocation per class lookup of the game. It now uses a transparent hash and comparator (`jnivm/string_hash.h`), so the lookup allocates nothing. Measured with `bench/tests/run-jnivm-classlookup-bench.sh` (C++20 build): the old map type 42.19 ns per lookup with 1 allocation per lookup (100,000 allocations in 500,000 lookups) → **27.67 ns and 0 allocations (~34% faster)**; the real `vm.classes` lookup also measures 0 allocations. Noted, not touched: the full FindClass path still allocates 5 times per call (654 ns) — the local-frame push of the returned object with `EnableJNIVMGC` on, which is a separate cost. The client files of this task (`core_patches.cpp`, `fake_egl.cpp`, `jni_support.cpp` symbol tables) are MAN One's |
 | T3.2a | `epoll-shim` rewrite (kqueue backend) | L | `epoll-shim` | ✅ done 2026-12-27 — user-space FD state table; epoll_ctl ~5→2 syscalls, ~6× faster; 33 checks + 60 s game run |
-| T3.3b | Rust service layer: Xbox/MSA auth + HTTP/WS | XL | new crate + `mcpelauncher-client` (`lib_http_client*`) | tokio/reqwest/rustls; client-side integration is MAN One's |
+| T3.3b | Rust service layer: Xbox/MSA auth + HTTP/WS | XL | new crate + `mcpelauncher-client` (`lib_http_client*`) | 🔄 service layer `mcpelauncher-http` landed + tested 2026-12-27 (10 cargo + 14 ABI checks); caller migration + end-to-end Xbox login (user creds) remain |
 
 ### MAN Two — Linux (x64)
 
@@ -109,22 +116,25 @@ Inline `Owner:` tags on every open task are authoritative; this section is the f
 ```
 Wave 0  MAN One: X.2, T1.1a, T1.2a/b, T1.4a, T1.6a, T1.7b, T2.1b
          -> DONE 2026-12-08 except T1.1a, reverted (snmalloc ON crashes the game);
-            see "MAN One — Wave 0 complete" below
+            see "MAN One — Wave 0 complete" below.  T1.1a RE-DONE 2026-12-27 on top
+            of T1.1b's hooks (no global override), so the crash class is gone.
         MAN Two: T0.7, T1.3a, T1.5a, T1.5c, T1.7a, T1.6b, T1.6c, T2.2a/b/c
-         -> T1.3a, T1.5a, T1.5c, T1.7a, T1.6b, T1.6c DONE 2026-12-09, merged
-            2026-12-10 (T0.7 in-game metrics + T2.2a/b/c still open)
+         -> all DONE (T2.2a/b/c + T0.7 in MAN Two's 2026-12 second wave)
         MAN WIN: T0.8, T3.2b
 Wave 1  T1.7a + T1.7b → 1.26 loads + renders → T1.7c → T2.1a   (MAN One, 2026-12-10)
-        T1.7d (new 2026-12-10): the libPlayFabMultiplayer.so loader crash that is
-            now the only thing between us and a 1.26 menu
-        T1.1b: design spike, then implementation             (MAN One + MAN Two inventory)
-        T2.3a: macOS half DONE 2026-12-10; Linux half still open (MAN Two)
-Wave 2  T1.5b (MAN One, after MAN Two's pthreads commits)
-        T2.1c, T3.2a                                         (MAN One)
-        T3.1a/b, T3.2c, T3.3a                                 (MAN Two)
+        T1.7d DONE 2026-12-27: diagnosed as a CORRUPT game file (135/176 PLT
+            stubs unrelocated), not a loader gap; a clean lib loads.  T1.7e (new):
+            the bad_function_call that the clean lib then hits — reproduced, open.
+        T1.1b DONE 2026-12-27 (hooks + canary);  T2.3a: both halves DONE.
+Wave 2  T1.5b DONE 2026-12-27 (macOS slab pool)   T3.2a DONE 2026-12-27 (epoll-shim)
+        T2.1c: code half done; JS benchmark + DMG packaging need the user
+        T3.1a/b, T3.2c, T3.3a DONE (MAN Two); T3.1a/b client parts DONE 2026-12-27
         T2.4a, T2.4b                                         (MAN WIN)
-Wave 3  T3.3b (MAN One), T3.3c + T3.3d (MAN Two), T2.4c + T2.4d (MAN WIN)
-        T2.3b lands only after both SDL3 halves pass        (MAN One)
+Wave 3  T3.3b IN PROGRESS 2026-12-27 (mcpelauncher-http crate landed + tested;
+            caller migration + end-to-end Xbox login remain, the latter needs the
+            user's credentials);  T3.3c + T3.3d DONE (MAN Two);
+            T2.4c + T2.4d (MAN WIN)
+        T2.3b DONE 2026-12-27 (SDL3 default; both halves had passed)
 ```
 
 ### Cross-developer rules
@@ -1191,8 +1201,30 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
 - [x] **T3.3a** — **Owner: MAN Two (+ MAN WIN: Windows targets)** — Scaffold: Cargo workspace, `cbindgen` C ABI, staticlib linked from CMake
   (must work for macOS arm64/x64 + Linux x64/arm64; document toolchain requirements).
       **Done (MAN Two, 2026-12-11)** — the workspace, cbindgen C ABI and CMake link; MAN One adds T3.3b’s crate and MAN WIN the Windows targets.
-- [ ] **T3.3b** — **Owner: MAN One** — Migrate Xbox Live / MSA auth + HTTP/WS (`lib_http_client`,
+- [~] **T3.3b** — **Owner: MAN One** — Migrate Xbox Live / MSA auth + HTTP/WS (`lib_http_client`,
   `lib_http_client_websocket.cpp`, `msa-daemon-client`) to `tokio` + `reqwest` + `rustls`.
+      **Service layer landed + tested 2026-12-27; the caller migration is the remaining step.** The
+      new workspace crate `mcpelauncher-http` is the rustls/tokio replacement for the libcurl HTTP
+      path and the MSA/Xbox auth plumbing: a synchronous HTTP client (reqwest's blocking client runs
+      on tokio; `rustls-tls` keeps OpenSSL out of the tree), the MSA device-code authorization URL
+      builder, and the MSA refresh-token exchange, all behind a cbindgen C ABI that follows
+      `mcpelauncher-services`' ownership rules to the letter (in: borrowed pointers; out: every
+      string is a `CString` C must release with the paired `mcpelauncher_http_free_string`; no state
+      across calls — the client is a lazily built process-wide singleton; `panic = "abort"` workspace
+      wide; failures map to a `ServiceStatus`, never a `Result`). **Verified:** `cargo test -p
+      mcpelauncher-http` — 10 checks including real GET/404 requests against a local mock HTTP server
+      (status + body round trip, non-2xx → `HttpError`, null args → `InvalidArgument`) and the URL /
+      form-encoding builders; `bench/tests/run-rust-http-abi-test.sh` — 14 checks driving the ABI from
+      C++ through the generated header (version/abi/self-check, the device-auth URL alloc+free round
+      trip, argument validation, the unreachable-host → `Failed` path). Release staticlib + header
+      build clean. **Deliberately not wired into the default build yet:** the crate pulls the
+      reqwest/rustls/tokio tree and the client does not call into it yet, so it is kept out of
+      `default-members` and `MANKIND_RUST_CRATES` rather than tax every clean build with a heavy
+      unused dependency — it lands together with the migration. **Remaining (tracked, needs the
+      user):** point `lib_http_client` / `lib_http_client_websocket` / the Xbox+MSA callers at this
+      ABI, add it to `MANKIND_RUST_CRATES`, and run the end-to-end Xbox login against the webview +
+      daemon paths — which needs the user's Microsoft credentials, so the acceptance's first clause
+      cannot be closed on this machine.
 - [x] **T3.3c** — **Owner: MAN Two** — APK/XAPK extraction & asset pipeline (`mcpelauncher-apkinfo`,
   `FakeAssetManager` backing): parallel ZIP (`rayon` + `zip`), mmap'd assets (completes T1.6a's
   follow-up).
@@ -1340,20 +1372,37 @@ Ordered by what unblocks what, not by task id.
 
 ---
 
-## What to do next — MAN One, after Wave 1 (2026-12-10)
+## What to do next — MAN One, after the 2026-12-27 wave
 
-1. **T1.7d is now the gate on "MC 1.26 boots"** (and therefore on any 1.26 fps comparison for
-   T2.1a). The crash is a lazy-binding-style GOT jump inside `libPlayFabMultiplayer.so`'s ELF
-   constructor; profile it with lldb on this machine (the `EXC_BAD_ACCESS code=1
-   address=0x404910` signature is already recorded in the T1.7d entry).
-2. **Open a world on this build (1.21.114.1) and confirm a save/load cycle** — still the
-   oldest unverified claim (T1.6a's mmap, T2.1b's VAO cache, and now T2.1c's JIT path all want
-   gameplay, not just a menu). Needs the user's machine.
-3. **T1.5b is unblocked** — MAN Two's pthreads commits are merged, so the macOS mutex slab
-   pool is the next purely-local task. Pair it with the sigset size lesson: check the real
-   game at runtime, not only the micro tests.
-4. **T2.2a/b/c are back with MAN Two** (their Wave 0 list) — do not touch `fake_egl.cpp`/
-   `fake_swappygl.cpp`; the ownership table stands.
-5. **T2.3b needs MAN Two's Linux SDL3 pass first.** The macOS half of T2.3a now passes a
-   clean build + boot; the interactive input pass is still owed from the user's machine.
-6. **Submodule push problem is still open** — see "Push status" in the Wave 1 section.
+Done this wave (all committed on `man-one/wave0`): T1.5b, T1.1b + the T1.1a re-do, T3.1a client
+part, T2.3b, T1.1c + T3.1c macOS half, T3.2a, the T3.3b service crate, and the T1.7d diagnosis.
+What is genuinely left, in order:
+
+1. **T1.7e is the gate on "MC 1.26 boots"** now that T1.7d is diagnosed (the 1.26
+   `libPlayFabMultiplayer.so` in the version dir is a corrupt file — reinstall it or drop in the
+   clean build from `mods/mcpelauncher-updates/.../patches/`). With a clean library the next
+   crash is the uncaught `std::__ndk1::bad_function_call` in PlayFab init; the T1.7e entry
+   records the reproduction and why stock lldb cannot reach the throw site (the throw is in a
+   custom-linker-loaded library with its own bundled libc++abi). Picking it up needs the
+   `mcpelauncher_linker_notifylldb` hook to register those images, or a base+offset breakpoint.
+2. **Open a world on this build (1.21.114.1) and confirm a save/load cycle** — still the oldest
+   unverified claim (T1.6a's mmap, T2.1b's VAO cache, T2.1c's JIT path, and now the T1.1b
+   snmalloc heap all want gameplay, not just a menu). **Needs the user's machine.** The T1.1b
+   canary (`MCPelauncher_ALLOC_CANARY=1`) is the tool for a longer heap-boundary session.
+3. **T3.3b's remaining half** — point `lib_http_client` / `lib_http_client_websocket` / the
+   Xbox+MSA callers at the `mcpelauncher-http` ABI, add the crate to `MANKIND_RUST_CRATES`, and
+   run the end-to-end Xbox login. The login **needs the user's Microsoft credentials**; the
+   crate + ABI + tests are done and waiting.
+4. **T2.1c's remainder** — the JS-vs-jitless benchmark wants a gameplay JS workload, and the
+   DMG/hardening packaging wants decision 4 (who owns codesigning: this repo or
+   `minecraft-linux/macos-builder`). Both need the user.
+5. **T2.3a's interactive input pass** (keyboard/mouse/gamepad feel, DPI/resize, text input) on
+   the now-default SDL3 backend — **needs the user's machine.**
+6. **Rule-2 Linux spot-checks for MAN Two** — this wave touched shared `libc-shim` (T1.5b slab
+   pool, T1.1b allocator hooks) and bumped the tree to C++20 (T3.1a client part); the hooks are
+   platform-neutral but the table rewiring touches every platform, so MAN Two should confirm the
+   Linux build (`USE_SNMALLOC` OFF and ON) and the C++20 client/libc-shim compile on his
+   zig/clang-22+libc++ toolchain.
+7. **Decisions still owned by the user** that block close-out: X.3 (`mcpelauncher-errorwindow`
+   staged deletions), T2.1c codesign ownership, and whether to run `codegraph init` (X.2's
+   optional follow-up).
