@@ -50,7 +50,7 @@ Inline `Owner:` tags on every open task are authoritative; this section is the f
 | T2.3b | Flip the default to SDL3, deprecate EGLUT/GLFW | M | `game-window/BuildSettings.cmake`, root `CMakeLists.txt` | **Only after** MAN Two's Linux SDL3 pass |
 | T3.1a (client part) | C++20 fallout — client + libc-shim | L | `mcpelauncher-client`, `libc-shim` | Root standard bump owned by MAN Two |
 | T3.1b (core part) | Hot-path modernization in `libjnivm` / core | L | [x] | `libjnivm` @ `08ce6bf` |  | MAN Two's share. JNI class lookup: `vm->classes` (the map every `FindClass` answers with) used `std::unordered_map<std::string, ...>`, which builds a temporary `std::string` for the `const char*` key the game passes — one heap allocation per class lookup of the game. It now uses a transparent hash and comparator (`jnivm/string_hash.h`), so the lookup allocates nothing. Measured with `bench/tests/run-jnivm-classlookup-bench.sh` (C++20 build): the old map type 42.19 ns per lookup with 1 allocation per lookup (100,000 allocations in 500,000 lookups) → **27.67 ns and 0 allocations (~34% faster)**; the real `vm.classes` lookup also measures 0 allocations. Noted, not touched: the full FindClass path still allocates 5 times per call (654 ns) — the local-frame push of the returned object with `EnableJNIVMGC` on, which is a separate cost. The client files of this task (`core_patches.cpp`, `fake_egl.cpp`, `jni_support.cpp` symbol tables) are MAN One's |
-| T3.2a | `epoll-shim` rewrite (kqueue backend) | L | `epoll-shim` | **macOS-only module** per `AGENTS.md` |
+| T3.2a | `epoll-shim` rewrite (kqueue backend) | L | `epoll-shim` | ✅ done 2026-12-27 — user-space FD state table; epoll_ctl ~5→2 syscalls, ~6× faster; 33 checks + 60 s game run |
 | T3.3b | Rust service layer: Xbox/MSA auth + HTTP/WS | XL | new crate + `mcpelauncher-client` (`lib_http_client*`) | tokio/reqwest/rustls; client-side integration is MAN One's |
 
 ### MAN Two — Linux (x64)
@@ -1129,9 +1129,31 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
 
 **Modules:** `epoll-shim`, optionally `libc-shim`, `mcpelauncher-linker`
 
-- [ ] **T3.2a** — **Owner: MAN One** — Rewrite `epoll-shim/src/epoll.c` (~lines 32-108 encode per-FD state in 12 kevents):
+- [x] **T3.2a** — **Owner: MAN One** — Rewrite `epoll-shim/src/epoll.c` (~lines 32-108 encode per-FD state in 12 kevents):
       in-process user-space FD state table so `epoll_ctl` is 1 syscall instead of ~5. kqueue remains
       the kernel backend; add benchmarks (T0 `epoll_ctl` counts must drop).
+      **Done 2026-12-27 (macOS/arm64).** The per-fd epoll state (requested mask + the
+      ISFIFO/ISSOCK/EPOLLRDHUP/EPOLLPRI facts) now lives in an in-process chained-hash table keyed
+      by (kqueue fd, target fd) instead of being encoded as up to a dozen `EVFILT_USER` events
+      inside the kqueue. `epoll_ctl` is now **one kevent** (the EVFILT_READ/EVFILT_WRITE
+      registration, with `EV_RECEIPT` verifying it) + one fstat, down from ~5 syscalls
+      (load_state + save_state + register + save_state + fstat); `epoll_wait` reads the state from
+      the table instead of issuing a `kqueue_load_state` kevent per EOF/OOB event. kqueue stays the
+      kernel backend and the event-translation logic is unchanged. A global mutex guards the table;
+      the blocking `kevent()` runs outside it. `epoll_ctl(ADD)` rolls the table entry back if the
+      kernel registration fails, and the artificial 20-bit ident cap is gone (state is no longer
+      packed into the key). **Measured** (`bench/tests/run-epoll-ctl-bench.sh`, 300k ADD+DEL pairs,
+      old-vs-new via a clean revert/rebuild): **7.70 µs → 1.28 µs per pair, ~260K → ~1.55M ops/sec
+      (~6× faster)** — macOS cannot count syscalls without root, so the throughput delta stands in
+      for the syscall-count drop the task asks for. **Verified:** `bench/tests/run-epoll-shim-test.sh`
+      — 33 checks (pipe/socket EPOLLIN·EPOLLOUT, level + edge triggering, ADD/MOD/DEL with
+      ENOENT/EBADF/EINVAL, udata round-trip, multi-fd, socket EPOLLHUP/EPOLLRDHUP, FIFO data); and
+      MC 1.21.114.1 boots and runs 60 s on the rewritten shim (0 SIGSEGV, event loop healthy). Two
+      findings worth recording: the FIFO *EOF* branch (`ISFIFO`) is unreachable through kqueue —
+      `EVFILT_READ` only fires when data is available, a bare "last writer closed" produces no
+      kevent (verified against raw kqueue) — so it is defensive code carried over verbatim, and the
+      test asserts FIFO data delivery instead; sockets *do* deliver EV_EOF and are tested. Rule 2:
+      `epoll-shim` is the macOS-only module, so there is no Linux/Windows spot-check for this one.
 - [ ] **T3.2b** — **Owner: MAN WIN** — Windows IOCP/wepoll backend behind the same C ABI (feeds T2.4c).
 - [x] **T3.2c (optional, decide after T3.2a)** — **Owner: MAN Two** — Evaluate Zig for `libc-shim`/`mcpelauncher-linker`
       to guarantee zero hidden allocations + unified cross-compilation. Go/no-go decision recorded
