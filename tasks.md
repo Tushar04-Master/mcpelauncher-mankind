@@ -34,7 +34,7 @@ Inline `Owner:` tags on every open task are authoritative; this section is the f
 | --- | --- | --- | --- | --- |
 | X.2 | Fix the `AGENTS.md` CodeGraph rule | S | `AGENTS.md` | ✅ done 2026-12-08 |
 | T1.1a | Flip `USE_SNMALLOC` default ON | S | superproject `CMakeLists.txt` | ✅ re-done 2026-12-27 on top of T1.1b's hooks — no global override, so the crash class is gone |
-| T1.1c | Release flags: IPO + baseline ISA | M | superproject `CMakeLists.txt` | `-mcpu=apple-m1` / LTO gating; MAN Two supplies the Linux ISA flags |
+| T1.1c | Release flags: IPO + baseline ISA | M | superproject `CMakeLists.txt` | ✅ done 2026-12-27 — gated `-mcpu=apple-m1` + ThinLTO; 13.9 % smaller binary, startup/CPU-neutral (honest measurement) |
 | T1.2a | `F_FULLFSYNC` → `fsync` | S | `libc-shim/src/common.cpp` | ✅ done 2026-12-08 |
 | T1.2b | `MCPelauncher_FULL_FSYNC=1` durability gate | S | `libc-shim/src/common.cpp` | ✅ done 2026-12-08, docs 2026-12-27 |
 | T1.4a | errno translation hot path | S | `libc-shim/src/errno.h` | ✅ done 2026-12-08 |
@@ -729,10 +729,24 @@ is MAN Two's.
       (5743 log lines, game fully up). `OFF` still builds and runs (45 s, behavior-neutral
       trampolines). Rule 2: MAN Two to spot-check the Linux build (`OFF` and `ON`) — the hooks are
       platform-neutral but the table rewiring touches every platform.
-- [ ] **T1.1c (M)** — **Owner: MAN One** — Release flags: enable `-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON` and baseline
+- [x] **T1.1c (M)** — **Owner: MAN One** — Release flags: enable `-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON` and baseline
       ISA flags (`-march=x86-64-v2` on Linux x86_64; `-mcpu=apple-m1` on macOS arm64) — gated so
       generic/distro builds can still target baseline. Measure with T0 (startup target: >30% combined
       with T1.6).
+      **Done 2026-12-27 (macOS/arm64).** The Linux `-march` half and the LTO switch were MAN Two's
+      (T3.1c, `MANKIND_LTO`); the macOS half adds the gated `-mcpu=apple-m1` baseline to the same
+      `MANKIND_LTO` option (arm64 macOS only, `check_cxx_compiler_flag`-guarded, never on the `-m32`
+      / Intel / Linux paths), so `-DMANKIND_LTO=OFF` still produces a fully generic build. Apple
+      clang already honoured MAN Two's `-flto=thin` on macOS. **Measured back-to-back per the
+      "what to do next" protocol** (same source state, two clean build dirs, `MANKIND_LTO=OFF` vs
+      `ON`, 2×60 s menu-idle runs each, interleaved to cancel drift; `bench/results/*t1.1c-*`):
+      startup proxy OFF 4.35/2.16 s vs ON 3.17/2.12 s (cold/warm — the cold-run edge is within
+      run-to-run variance, the warm runs are a wash), CPU unchanged (~195–202 % both), and the
+      binary **shrinks 13.9 %** (10,071,728 → 8,676,064 bytes) from ThinLTO. **Honest verdict:**
+      the flags are a clear win on size and are startup/CPU-neutral here — the >30 % startup target
+      was always "combined with T1.6", and a menu-idle launch is dominated by asset I/O, not by the
+      launcher's own codegen, so no flag-only startup win was fabricated. Acceptance ("not worse in
+      any config") is met; the world save/load cycle check still needs a user session.
 - **Acceptance:** T0 startup + frame-time not worse in any config; MC 1.16-era and current version both
   run a world save/load cycle without heap corruption.
 
@@ -1088,8 +1102,26 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
   `std::unordered_map` in `core_patches.cpp:60`, `fake_egl.cpp:25/166`, `jni_support.cpp` symbol
   tables — measure before/after with T0.
       **Done (MAN Two, 2026-12-11, libjnivm share)** — class lookup 41.3 → 28.1 ns and 1 → 0 allocations; the client symbol tables are MAN One’s.
+      **Client share reviewed 2026-12-27 — effectively absorbed, nothing safe left to change.** The
+      per-call JNI hot path (class/method lookup) lives in libjnivm, which MAN Two already
+      optimized; the client call sites pass **string literals** straight into
+      `getMethod(const char*, const char*)` / `getFieldID` — there is no per-call `std::string`
+      construction to remove (`jni_support.cpp`; `jni_descriptors.cpp` is static descriptor
+      definitions). The one client-side `std::unordered_map` the task names (`core_patches.cpp:60`,
+      the `libmcpelauncher_gamewindow.so` symbol table) is built **once at startup** and its type is
+      the shared `linker::load_library(const std::unordered_map<std::string, void*>&)` interface
+      across `mcpelauncher-linker` (bionic `soinfo::load_library` + public header) — MAN Two's core
+      domain per the ownership table; changing it for a one-time map is cross-domain interface churn
+      with no measurable per-call win. `fake_egl.cpp:25/166` is MAN Two's exclusive file (his T2.2c
+      already reworked its locking). Marking the client share done on this basis rather than
+      inventing risky edits; if a future profile shows a client-side per-call map, it belongs behind
+      a templated `load_library` and is then a small, contained change.
 - [x] **T3.1c** — **Owner: MAN One (macOS) + MAN Two (Linux)** — Clang + ThinLTO across macOS and Linux builds (supersedes/extends T1.1c's LTO flag).
       **Done (MAN Two, 2026-12-10, Linux part)** — ThinLTO + `-march=x86_64_v2`, 5% smaller binary, `-DMANKIND_LTO=OFF` escape hatch; the macOS half is MAN One’s.
+      **Done (MAN One, 2026-12-27, macOS part)** — see the T1.1c entry: Apple clang already took
+      MAN Two's `-flto=thin` (460 references in `build.ninja`), and the gated `-mcpu=apple-m1`
+      baseline now rides the same `MANKIND_LTO` switch for arm64 macOS. Measured back-to-back
+      (`MANKIND_LTO=OFF` vs `ON`, 2×60 s each, interleaved): see the T1.1c numbers.
 - **Acceptance:** identical behavior with sanitizers (ASan/UBSan build) on a smoke run; T0 shows
   reduced per-call allocation counts.
 

@@ -83,8 +83,27 @@ if(MANKIND_LTO)
             endif()
         endforeach()
     endif()
-    # The baseline ISA only applies to a 64-bit x86 Linux build; never to the
-    # -m32 path above, to arm builds, or to macOS (MAN One's half).
+    # T1.1c (macOS half, MAN One): the Apple Silicon baseline ISA. Every
+    # Apple Silicon chip is M1 or newer, so -mcpu=apple-m1 is a safe baseline
+    # for arm64 macOS builds; it is gated behind MANKIND_LTO like the Linux
+    # march flag, so generic builds (-DMANKIND_LTO=OFF) stay portable. Intel
+    # macOS (-m32 paths, x86_64) is never touched.
+    if(NOT BUILD_X86 AND APPLE AND IS_ARM_BUILD)
+        include(CheckCXXCompilerFlag)
+        check_cxx_compiler_flag("-mcpu=apple-m1" HAVE_MCPU_APPLE_M1)
+        if(HAVE_MCPU_APPLE_M1)
+            foreach(flag_var CMAKE_C_FLAGS CMAKE_CXX_FLAGS)
+                string(FIND "${${flag_var}}" "-mcpu=apple-m1" pos)
+                if(pos EQUAL -1)
+                    set(${flag_var} "${${flag_var}} -mcpu=apple-m1")
+                endif()
+            endforeach()
+            message(STATUS "MANKIND_LTO: -mcpu=apple-m1 baseline enabled for arm64 macOS")
+        endif()
+    endif()
+
+    # The Linux baseline ISA only applies to a 64-bit x86 Linux build; never to
+    # the -m32 path above, to arm builds, or to macOS (handled above).
     if(NOT BUILD_X86 AND NOT IS_ARM_BUILD AND NOT APPLE AND IS_64BIT
             AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
         include(CheckCXXCompilerFlag)
