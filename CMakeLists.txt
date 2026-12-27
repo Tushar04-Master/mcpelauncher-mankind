@@ -196,9 +196,14 @@ if (BUILD_CLIENT)
         include(ext/sdl3.cmake)
     endif()
     if (GAMEWINDOW_SYSTEM STREQUAL "EGLUT")
+        # T2.3b: EGLUT is deprecated (SDL3 is the default since 2026-12-27).
+        # It still builds for now; the cleanup commit removes the wiring.
+        message(WARNING "GAMEWINDOW_SYSTEM=EGLUT is deprecated - use SDL3 (the default). EGLUT will be removed in a future cleanup commit.")
         add_subdirectory(eglut)
         add_subdirectory(linux-gamepad)
     elseif (GAMEWINDOW_SYSTEM STREQUAL "GLFW")
+        # T2.3b: GLFW is deprecated (SDL3 is the default since 2026-12-27).
+        message(WARNING "GAMEWINDOW_SYSTEM=GLFW is deprecated - use SDL3 (the default). GLFW will be removed in a future cleanup commit.")
         include(ext/glfw.cmake)
     endif()
 endif()

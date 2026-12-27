@@ -1005,9 +1005,17 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
   gamepad (`gamecontrollerdb`), audio (`USE_SDL3_AUDIO`), DPI/resize, text input
   (`text_input_handler.cpp`).
       **Done (MAN Two, 2026-12-11, Linux half)** — `bench/sdl3-linux-validation.md`: SDL3 configures, builds (473/473) and runs green; the macOS half is MAN One’s.
-- [ ] **T2.3b** — **Owner: MAN One (lands after MAN Two's Linux pass)** — Flip `GAMEWINDOW_SYSTEM_DEFAULT` (`game-window/BuildSettings.cmake`) to SDL3 once
+- [x] **T2.3b** — **Owner: MAN One (lands after MAN Two's Linux pass)** — Flip `GAMEWINDOW_SYSTEM_DEFAULT` (`game-window/BuildSettings.cmake`) to SDL3 once
   T2.3a passes; then delete or deprecate EGLUT/GLFW paths and the `eglut`/`linux-gamepad` submodule
   wiring in root `CMakeLists.txt` (lines 106-111) — as a separate cleanup commit.
+      **Done 2026-12-27** — game-window @ `4bc705a`: `GAMEWINDOW_SYSTEM_DEFAULT` is SDL3 on every
+      platform (both T2.3a halves had passed). The root `CMakeLists.txt` now emits a deprecation
+      `message(WARNING)` for explicit `EGLUT`/`GLFW`; the wiring stays until the cleanup commit
+      (verified: an explicit `-DGAMEWINDOW_SYSTEM=GLFW` configure still works and prints the
+      warning). Verified on macOS: a fresh default configure picks SDL3, the full build succeeds and
+      MC 1.21.114.1 boots and runs 45 s on the SDL3 window backend (0 SIGSEGV, gamepad mappings
+      load). The interactive input pass (keyboard/mouse/gamepad feel, DPI/resize, text input) still
+      needs the user's machine, and MAN Two should re-confirm the Linux default configure.
 - **Acceptance:** default build uses SDL3 on both platforms; EGLUT/GLFW still buildable until the
   cleanup commit lands.
 
