@@ -1,0 +1,26 @@
+[package]
+name = "mcpelauncher-assets"
+version = "0.1.0"
+edition = "2021"
+description = "APK/XAPK extraction and memory-mapped asset serving for mcpelauncher (plan.md §3.3), linked into the launcher as a static library through a cbindgen C ABI"
+license = "Apache-2.0"
+[lib]
+crate-type = ["staticlib", "cdylib"]
+path = "src/lib.rs"
+
+# The workspace-wide panic = "abort" (a Rust panic must never unwind across
+# the C ABI) is set in the root Cargo.toml - a profile in a member is ignored.
+
+# cbindgen runs in build.rs and writes the header for the C++ side.
+[build-dependencies]
+cbindgen = "0.29"
+
+[features]
+default = []
+# Extract with the default zip backends; the deflate backend is the one Android
+# uses, and flate2's default is the pure-Rust miniz_oxide, so nothing has to be
+# cross-compiled for another platform.
+[dependencies]
+zip = { version = "2", default-features = false, features = ["deflate", "time"] }
+rayon = "1"
+memmap2 = "0.9"
