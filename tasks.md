@@ -636,18 +636,33 @@ window backend** (3612 log lines, 0 SIGSEGV, gamepad mappings load, ANGLE unchan
 pass (keyboard/mouse/gamepad, DPI/resize, text input) still needs the user's machine; the Linux half
 is MAN Two's.
 
-### Push status (2026-12-10, all pushed)
+### Push status (2026-12-27, all pushed)
 
 - **Superproject:** `man-one/wave0` is pushed to `Tushar04-Master/mcpelauncher-mankind`
+  (`af0b35b..3ca3ec6`) — the merge of MAN Two's second wave (`0b4389c`) plus this wave's work.
+- **Submodules** (each `man-one/wave0` pushed to its `Tushar04-Master` fork, matching the pointers
+  recorded in `3ca3ec6`): `libc-shim@1713453` (T1.5b slab pool + T1.1b allocator hooks),
+  `mcpelauncher-client@82cbba4` (T1.1b hook install), `game-window@4bc705a` (T2.3b SDL3 default),
+  `epoll-shim@dbd7866` (T3.2a). The `Tushar04-Master/epoll-shim` fork did not exist yet and was
+  created from `minecraft-linux/epoll-shim` for this push; the other three forks already existed
+  from the 2026-12-10 wave. A fresh clone of the superproject composes: `.gitmodules`' relative
+  URLs (`../<name>.git`) land on these forks, which carry `man-one/wave0`.
+- The submodules keep their upstream `origin` and a `fork` remote (`mcpelauncher-client` also has
+  MAN Two's `man-two` remote). MAN Two can `git fetch` this wave's branches from the forks.
+- **Not pushed / needs the user:** the `mcpelauncher-http` crate is committed but the Rust build
+  artifacts (`target/`) are git-ignored; nothing there needs pushing. The remaining T3.3b step
+  (caller migration) and the user-credential items are tracked in "What to do next".
+
+<details><summary>Earlier push status (2026-12-10)</summary>
+
+- **Superproject:** `man-one/wave0` was pushed to `Tushar04-Master/mcpelauncher-mankind`
   (`445387f..dbbe478`).
 - **Submodules:** `Tushar04-Master/{libc-shim,mcpelauncher-client,game-window}` forks were created
   from the upstream repos (they did not exist, which is why `.gitmodules`' relative URLs
-  (`../libc-shim` ...) could not resolve) and each `man-one/wave0` branch is pushed there. A fresh
-  clone of the superproject now composes: the relative URLs land on these forks, which carry
-  `man-one/wave0`. The submodules keep their upstream `origin` and gain a `fork` remote.
-- **Pushed SHAs:** `libc-shim@4379774`, `mcpelauncher-client@fae6388`, `game-window@d7ceb46`,
-  matching the pointers recorded in `dbbe478`.
-- MAN Two can now `git fetch` these branches from the forks (or `Anuvab765/*` for their own).
+  (`../libc-shim` ...) could not resolve) and each `man-one/wave0` branch is pushed there.
+- **Pushed SHAs then:** `libc-shim@4379774`, `mcpelauncher-client@fae6388`, `game-window@d7ceb46`.
+
+</details>
 
 **Done so far:**
 - Toolchain on this macOS machine (Homebrew): cmake 4.5.1, ninja 1.13.2, Qt 6.12 (full).
