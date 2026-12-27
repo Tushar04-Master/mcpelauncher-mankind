@@ -970,6 +970,27 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
       secondary-crash (the shim's abort/fprintf handling).
       - **Acceptance:** MC 1.26.45.1 reaches the main menu on macOS with the clean PlayFab library
         (then repeat on Linux), or the throwing `std::function` and its unset condition are named.
+      **Investigated 2026-12-27 — reproduced and characterized, but the exact throw site needs
+      tooling this session's lldb cannot reach; left open with the obstacle documented.** The crash
+      reproduces deterministically with the clean library swapped into an APFS clone of the version
+      dir (~7 s in, during `libminecraftpe.so` init → PlayFab ctor): `libc++abi: terminating due to
+      uncaught exception of type std::__ndk1::bad_function_call`, then `Signal 11`. The recorded
+      `+0x3a25xx` frames are libc++abi's *terminate* path (`_ZSt11__terminatePFvvE`,
+      `demangling_terminate_handler`), not the throw. **The obstacle:** the clean library is loaded
+      by the Android-style linker at a custom address with its *own* bundled libc++/libc++abi, so
+      (1) `std::__ndk1::__throw_bad_function_call` is inlined at the call site (a symbol breakpoint
+      resolves to 41 locations but never fires), and (2) a `__cxa_throw` breakpoint resolves to the
+      *system* `libc++abi.dylib`, while the game's `libc++_shared` / PlayFab's static libc++ throw
+      through their own copy — and lldb does not track the custom-linker images for in-image symbol
+      breakpoints. Catching the throw therefore needs either the `mcpelauncher_linker_notifylldb`
+      hook to register the loaded images so lldb can break on their bundled `__cxa_throw`, or a
+      base+offset breakpoint computed from the `notifylldb` load address. **Leading hypothesis
+      (unchanged):** dual-libc++ interposition — the clean build statically links libc++ and exports
+      729 `__ndk1` symbols into the global group, so an `std::function`/callback crossing the
+      game↔PlayFab boundary is checked/called against the wrong runtime and reads as empty; the
+      alternative is a platform-dependent PlayFab init step that no-ops in the shim environment and
+      leaves a callback unset. The abort-path secondary crash (fix regardless) is in the shim's
+      `android_set_abort_message`/fprintf handling.
 
 ---
 
