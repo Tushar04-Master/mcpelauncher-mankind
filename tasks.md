@@ -1037,6 +1037,13 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
   submodule-by-submodule (each submodule has its own CMakeLists — check the tightest
   `cmake_minimum_required` first, e.g. `mcpelauncher-client` declares 2.6...4.0).
       **Done (MAN Two, 2026-12-11, root + libjnivm + core)** — C++20; the client and libc-shim fallout is MAN One’s and those two stay pinned to 17 until it lands.
+      **Done (MAN One, 2026-12-27, client + libc-shim)** — the two `MANKIND_CXX_STANDARD_LEGACY`
+      pins in the root `CMakeLists.txt` are dropped; `mcpelauncher-client` and `libc-shim` now
+      compile with `-std=gnu++20` (verified via `ninja -t commands`). **The fallout turned out to be
+      zero source changes on Apple clang** — neither submodule pins a standard of its own, so the
+      root variable was the whole story, and the full tree (452 targets) builds clean. MC 1.21.114.1
+      boots and runs 45 s on the C++20 binaries (0 SIGSEGV). Rule 2: MAN Two should confirm his
+      zig/clang-22+libc++ side too — the fallout he anticipated may be toolchain-specific.
 - [x] **T3.1b** — **Owner: MAN Two (libjnivm + core) + MAN One (client: jni_support)** — Hot-path modernization: `std::string_view`/`std::span` in JNI descriptor handling and
   symbol resolution; flat hash maps (`ankerl::unordered_dense` or `absl::flat_hash_map`) replacing
   `std::unordered_map` in `core_patches.cpp:60`, `fake_egl.cpp:25/166`, `jni_support.cpp` symbol

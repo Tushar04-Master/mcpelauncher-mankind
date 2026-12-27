@@ -3,12 +3,10 @@ cmake_minimum_required(VERSION 3.0...4.0)
 enable_language(C CXX ASM)
 
 # T3.1a (MAN Two) — the project standard is C++20 now.  The root, libjnivm and
-# mcpelauncher-core are MAN Two's; the client and libc-shim fallout is MAN
-# One's, so those two are pinned back to 17 just before they are added, right
-# where the rest of the submodules come in further down.  Drop the pin when MAN
-# One's fallout is fixed.
+# mcpelauncher-core are MAN Two's; the client and libc-shim were pinned back to
+# 17 while their C++20 fallout was open — that landed (MAN One, 2026-12-27), so
+# the whole tree builds as C++20 again.
 set(CMAKE_CXX_STANDARD 20)
-set(MANKIND_CXX_STANDARD_LEGACY 17)
 
 # C++20 makes CMake scan the sources for modules, which needs the
 # clang-scan-deps binary.  This project uses no modules, and a toolchain
@@ -223,11 +221,7 @@ if (BUILD_CLIENT)
     add_subdirectory(arg-parser)
 
     add_subdirectory(mcpelauncher-linker)
-    # T3.1a: libc-shim's C++20 fallout is MAN One's; keep it at the previous
-    # standard until that lands, then drop this pin.
-    set(CMAKE_CXX_STANDARD ${MANKIND_CXX_STANDARD_LEGACY})
     add_subdirectory(libc-shim)
-    set(CMAKE_CXX_STANDARD 20)
     # MSA is only required with the client
     add_subdirectory(simple-ipc)
     add_subdirectory(daemon-utils/client)
@@ -251,11 +245,7 @@ if (BUILD_CLIENT)
     set(JNIVM_ENABLE_RETURN_NON_ZERO ON CACHE BOOL "" FORCE)
     set(JNIVM_FAKE_JNI_MINECRAFT_LINUX_COMPAT ON CACHE BOOL "" FORCE)
     add_subdirectory(libjnivm)
-    # T3.1a: the client's C++20 fallout is MAN One's; keep it at the previous
-    # standard until that lands, then drop this pin.
-    set(CMAKE_CXX_STANDARD ${MANKIND_CXX_STANDARD_LEGACY})
     add_subdirectory(mcpelauncher-client)
-    set(CMAKE_CXX_STANDARD 20)
 
     # T3.3a/T3.3c (MAN Two) — build the Rust crates of the workspace and link
     # them into the client through their cbindgen C ABIs.  MAN One adds its crate
